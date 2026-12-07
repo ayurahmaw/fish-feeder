@@ -33,8 +33,21 @@ Board core: **esp32 by Espressif** (Boards Manager URL
 | LCD1602 (PCF8574) | SCL | **GPIO 22** | address `0x27` or `0x3F`, auto-detected |
 | DS3231 | SDA | **GPIO 21** | same bus, address `0x68` |
 | DS3231 | SCL | **GPIO 22** | 3.3 V VCC |
+| pH V2 (SEN0161-V2) | VCC | **5 V** (`VIN`) | module supports 3.3–5.5 V; 5 V is the most stable |
+| pH V2 | GND | GND | common ground, close to the ESP32 GND pin |
+| pH V2 | AOUT / PO | **GPIO 34** | 0–3.0 V output, ADC1, **no divider needed** |
+| pH V2 | BNC | probe | keep the board and connector dry |
+| Turbidity (reserved) | VCC | **5 V** (`VIN`) | not implemented yet |
+| Turbidity (reserved) | GND | GND | common ground |
+| Turbidity (reserved) | AOUT | **GPIO 35** | **divider required**: 0–4.5 V → ≤3.3 V (e.g. 10 kΩ / 20 kΩ) |
 
 ECHO divider: `ECHO —[1 kΩ]—+— GPIO 18`, and `+ —[2 kΩ]— GND`. That drops 5 V to ~3.3 V.
+
+The pH board needs a **100 nF ceramic (MLCC, non-polar, ≥16 V, X7R)** bypass across its
+VCC/GND pins, as close to the module as possible. Tantalum/electrolytic capacitors are
+polarised and are only for bulk (10–100 µF on the 5 V rail, 470–1000 µF on the servo rail),
+never a substitute for the 100 nF bypass. Route AOUT away from the servo wires and keep it
+short. GPIO 34/35 are input-only and ADC1-only, which is exactly what the probes need.
 
 Powering the servo from `VIN` works when the board is on USB, but a moving SG90 can brown out the
 ESP32. For a stable prototype use a separate 5 V supply with a shared ground and a 470–1000 µF
@@ -118,12 +131,46 @@ Upload again, it usually syncs on the second or third try.
 
 ## What the firmware does
 
+**LCD** — row 1 is the clock (or the active error, alternating every 4 s). Row 2 always reads
+`Sisa Pakan: N%`, the same percentage the platform stores.
+
+**Feed warnings** — when the level drops to `threshold_pct` or below (default 20 %), row 2 alternates
+every 4 s between `Sisa Pakan: N%` and `Pakan Menipis!`; at 0 % it alternates with `Pakan Habis!`.
+Above the threshold row 2 does not alternate. A newly appearing warning is shown immediately rather
+than waiting for its turn, so a hopper that just ran empty says so at once. Serial prints the same
+transitions once (`[peringatan] pakan menipis: 12% (batas 20%)`, `[peringatan] PAKAN HABIS`,
+`[info] level pakan kembali normal`). Both the LCD and serial use a 3-point hysteresis
+(`FEED_WARN_HYSTERESIS_PCT`): once a warning is active it only clears above `threshold + 3`, so a
+reading that wobbles around the threshold does not flicker every 2 s.
+
+Every measurement is also printed to serial as `[sensor] 2.7 cm -> 100%`, which is the easiest way
+to read a calibration point: put a flat plate at the reference distance, watch a dozen lines, and
+use the value that repeats.
+
+**pH** — the DFRobot Gravity pH V2 probe is sampled every 3 s on **GPIO 34**. Each sample is
+printed as `[ph] 2513 mV -> 6.98 pH`; the published value is the median of the last 5 samples
+(15 s smoothing). Two-point calibration lives in `config.h`:
+
+```c
+#define PH_CAL_PH_A 6.86f   // reference buffer A
+#define PH_CAL_MV_A 1888.0f // median mV measured in that buffer
+#define PH_CAL_PH_B 4.00f   // reference buffer B
+#define PH_CAL_MV_B 2320.0f // median mV measured in that buffer
+```
+
+These are the measured values for the current probe/board (5 V supply, no capacitor):
+pH 6.86 -> 1888 mV and pH 4.00 -> 2320 mV, i.e. about -151 mV per pH unit.
+
+Readings below 100 mV or above 3200 mV are treated as a disconnected probe/wiring fault; the
+firmware then omits `ph`/`ph_mv` instead of publishing a bogus value. No temperature measurement
+or compensation is performed.
+
 **Publishes**
 
 | Topic | Payload |
 |---|---|
 | `feeder/<device-id>/status` | `online` (retained birth); LWT `offline` (retained) registered at connect |
-| `feeder/<device-id>/telemetry` | `{"device","state","distance_cm","feed_level_pct","ts"}` every 15 s (`distance_cm` omitted when the sensor reading is invalid) |
+| `feeder/<device-id>/telemetry` | `{"device","state","distance_cm","feed_level_pct","ph","ph_mv","ts"}` every 15 s (`distance_cm` and `ph`/`ph_mv` are omitted when their reading is invalid) |
 | `feeder/<device-id>/ack` | `{"command_id","result","message","ts"}` — one for **every** command |
 | `feeder/<device-id>/state` | `{"event":"scheduled_feed","portions","feed_time","distance_cm","ts"}` after a local scheduled feed |
 
@@ -149,6 +196,20 @@ first 60 seconds of its minute, at most once per calendar day (tracked in NVS), 
 the hopper reads empty. A completed scheduled feed is reported on the `state` topic so the
 dashboard History tab records it as *Terjadwal*.
 
+### pH calibration workflow
+
+1. Wire the board per the table above; power it from 5 V with a common ground. With the probe in
+   pH 7 buffer, a multimeter on AOUT should read about 2.5 V.
+2. Flash and open Serial at 115200. Confirm `[ph] ADC siap di GPIO34`, then watch
+   `[ph] <mV> mV -> <pH>` every 3 s.
+3. Rinse the probe with distilled water and blot it dry between buffers. Immerse it in pH 7
+   buffer for 30–60 s and record the repeating median mV from about ten lines.
+4. Repeat in pH 4 buffer (and optionally pH 10 to verify the span).
+5. Put those two medians into `PH_CAL_MV_A` / `PH_CAL_MV_B` in `config.h` with
+   `PH_CAL_PH_A 7.00f` and `PH_CAL_PH_B 4.00f`, then reflash.
+6. Verify: pH 7 reads 7.00 ± 0.05 and pH 4 reads 4.00 ± 0.05. A missed step makes the probe read a
+   plausible but wrong value, so always re-check against a buffer after changing constants.
+
 ## Time keeping
 
 - **Boot:** the DS3231 time is used immediately — serial prints `[rtc] waktu boot dari RTC: …`
@@ -171,6 +232,7 @@ sensors one at a time and reboot to pick them up.
 | HC-SR04 | no `distance_cm`; dashboard level stays unknown; `manual_feed` is allowed (no low-level guard) |
 | SG90 | `manual_feed` → `error_servo`; schedules skipped and marked fired for the day |
 | DS3231 | `set_rtc` still works but the clock dies on reboot; schedules run only after a `set_rtc` |
+| pH V2 | no `ph`/`ph_mv` in telemetry (voltage outside 100–3200 mV); everything else works |
 | LCD1602 | silent; everything else works |
 
 ## Troubleshooting
@@ -182,6 +244,12 @@ sensors one at a time and reboot to pick them up.
 | `sim.js` + ESP32 both running | both use clientId `feeder01` → they keep kicking each other; run only one |
 | Commands stay `sent` then `timeout` | firmware not subscribed, or the ack was dropped — check serial `[ack]` lines |
 | Distance always invalid | ECHO not divided down / TRIG-ECHO swapped / sensor on 3.3 V |
+| Distance jumps between two stable values ~1.3 cm apart | ECHO is 5 V with no divider, which is out of spec for a 3.3 V pin and makes the edge timing unstable; fit a divider (1 kΩ + 2 kΩ) and recalibrate |
+| Readings drift while the gate moves | servo current spike with no bypass capacitor; measure only while idle (firmware skips `sensorTick` during a feed) and add 470 µF + 100 nF across the servo supply |
 | ESP32 reboots when the servo moves | servo on 3.3 V or weak 5 V — use an external supply with a shared ground |
 | LCD blank | backlight pot on the PCF8574 backpack, wrong address (scan prints it), or SDA/SCL swapped |
 | Clock resets on power loss | DS3231 backup cell missing or dead (CR2032) |
+| `[ph] ... 0 mV` or always invalid | pH board not powered, AOUT on the wrong pin, or no common ground |
+| pH stuck at ~7.00 after calibration | `PH_CAL_MV_A/B` still at the nominal defaults — measure the buffers and reflash |
+| pH jumps while the servo moves | 5 V rail dips; fit the 100 nF ceramic at the pH board, keep AOUT away from servo wiring, or power the servo separately |
+| pH drifts over hours | probe contaminated or stored dry; rinse and keep the tip in KCl storage solution |

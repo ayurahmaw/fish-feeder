@@ -59,6 +59,11 @@
 #define PIN_SDA 21
 #define PIN_SCL 22
 
+// Sensor kualitas air memakai ADC1: ADC2 tidak bisa dipakai saat WiFi aktif.
+// Keduanya input-only, jadi hanya untuk AOUT sensor.
+#define PIN_PH_ADC 34
+#define PIN_TURBIDITY_ADC 35  // reserved, belum diimplementasikan
+
 // ===========================================================================
 // Servo gate (SG90)
 // ===========================================================================
@@ -76,6 +81,30 @@
 #define HOPPER_FULL_CM 3.0f
 #define HOPPER_EMPTY_CM 17.0f
 #define MAX_DISTANCE_CM 40.0f
+
+// Jumlah sampel untuk median berjalan. Satu ping diambil tiap siklus sensor,
+// jadi jendela ini juga menentukan lama perataan: 5 x 2000 ms = 10 detik.
+// Ganjil supaya selalu ada nilai tengah.
+#define SENSOR_SAMPLES 5
+
+// ===========================================================================
+// pH probe (DFRobot Gravity Analog pH V2) — kalibrasi dua titik
+// ===========================================================================
+// Satu sampel ADC per tick; median 5 x 3 detik = 15 detik perataan.
+#define PH_INTERVAL_MS 3000UL
+#define PH_SAMPLES 5
+// Di luar rentang ini dianggap board/probe tidak terpasang atau wiring fault.
+#define PH_ADC_MIN_MV 100
+#define PH_ADC_MAX_MV 3200
+#define PH_VALID_MIN 0.0f
+#define PH_VALID_MAX 14.0f
+
+// Hasil uji buffer 2026-12-07 (VCC 5 V, tanpa kapasitor):
+// pH 6,86 -> 1888 mV; pH 4,00 -> 2320 mV; slope -151 mV/pH.
+#define PH_CAL_PH_A 6.86f
+#define PH_CAL_MV_A 1888.0f
+#define PH_CAL_PH_B 4.00f
+#define PH_CAL_MV_B 2320.0f
 
 // ===========================================================================
 // Timing (no delay() in loop(); everything is millis()-driven)
@@ -111,5 +140,10 @@
 #define MQTT_BUFFER_SIZE 1024
 #define COMMAND_QUEUE_SIZE 4
 #define DEFAULT_THRESHOLD_PCT 20
+
+// Histeresis peringatan level pakan. Tanpa ini, bacaan yang berayun di
+// sekitar batas (mis. 20% <-> 21%) akan mencetak peringatan berulang-ulang
+// setiap 2 detik; sensor ini memang berayun beberapa poin.
+#define FEED_WARN_HYSTERESIS_PCT 3
 
 #define NVS_NAMESPACE "feeder"

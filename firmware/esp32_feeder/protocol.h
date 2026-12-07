@@ -27,7 +27,8 @@ void enqueue(const uint8_t *payload, unsigned int len);
 bool pop(Command &out);
 
 void ack(const char *commandId, const char *result, const String &message);
-void publishTelemetry(const char *state, float distanceCm, int feedPct);
+void publishTelemetry(const char *state, float distanceCm, int feedPct, bool phValid, float ph,
+                      float phMv);
 bool publishScheduledFeed(int portions, const char *feedTime, float distanceCm);
 
 int thresholdPct();

@@ -26,7 +26,16 @@ char jobAckId[48] = {0};
 float distanceCm = -1;
 int feedPct = -1;
 
+float phValue = -1;
+float phMv = -1;
+bool phValid = false;
+
+// Kategori peringatan terakhir: 0 normal, 1 menipis, 2 habis.
+uint8_t feedWarnLevel = 0;
+bool feedWarnKnown = false;
+
 uint32_t lastSensorAt = 0;
+uint32_t lastPhAt = 0;
 uint32_t lastTelemetryAt = 0;
 uint32_t lastDisplayAt = 0;
 uint32_t lastSecondAt = 0;
@@ -40,6 +49,7 @@ bool ntpSynced = false;
 void onMqttMessage(const char *topic, const uint8_t *payload, unsigned int len);
 const char *stateString();
 void measureDistance();
+void logFeedWarning();
 void publishTelemetry();
 bool feedStart(int portions, bool scheduled, const char *feedTime, const char *ackId);
 void feedTick();
@@ -90,6 +100,73 @@ int pctFromCm(float cm) {
 void measureDistance() {
   distanceCm = hw::readDistanceCm();
   feedPct = pctFromCm(distanceCm);
+
+  // Cetak mentah + persentase tiap pengukuran: ini alat kalibrasi utama,
+  // karena nilai cm di sini yang harus dipakai sebagai HOPPER_FULL/EMPTY_CM.
+  if (distanceCm >= 0) {
+    Serial.printf("[sensor] %.1f cm -> %d%%\n", distanceCm, feedPct);
+  } else {
+    Serial.println("[sensor] tidak valid");
+  }
+
+  logFeedWarning();
+}
+
+// Peringatan hanya dicetak saat kategorinya berubah, bukan tiap 2 detik.
+// 0 = normal, 1 = menipis, 2 = habis.
+// Histeresis: peringatan "menipis" baru dilepas di atas batas + hysteresis,
+// supaya bacaan yang berayun di sekitar batas tidak memicu pesan berulang.
+void logFeedWarning() {
+  if (feedPct < 0) {
+    return;
+  }
+  const int threshold = proto::thresholdPct();
+
+  uint8_t now = 0;
+  if (feedPct == 0) {
+    now = 2;
+  } else if (feedPct <= threshold) {
+    now = 1;
+  } else if (feedPct <= threshold + FEED_WARN_HYSTERESIS_PCT) {
+    // Di zona histeresis: pertahankan status sebelumnya.
+    now = (feedWarnLevel == 1) ? 1 : 0;
+  }
+
+  if (now == feedWarnLevel) {
+    return;
+  }
+  const bool firstReading = !feedWarnKnown;
+  feedWarnLevel = now;
+  feedWarnKnown = true;
+
+  if (now == 2) {
+    Serial.println("[peringatan] PAKAN HABIS — isi ulang hopper");
+  } else if (now == 1) {
+    Serial.printf("[peringatan] pakan menipis: %d%% (batas %d%%)\n", feedPct, threshold);
+  } else if (!firstReading) {
+    Serial.println("[info] level pakan kembali normal");
+  }
+}
+
+void measurePh() {
+  const hw::PhReading r = hw::readPh();
+  phValue = r.ph;
+  phMv = r.mv;
+  phValid = r.valid;
+  if (r.valid) {
+    Serial.printf("[ph] %d mV -> %.2f pH\n", (int)r.mv, r.ph);
+  } else {
+    Serial.printf("[ph] tidak valid (%d mV) — cek VCC/GND/AOUT\n", (int)r.mv);
+  }
+}
+
+void phTick() {
+  const uint32_t now = millis();
+  if (now - lastPhAt < PH_INTERVAL_MS) {
+    return;
+  }
+  lastPhAt = now;
+  measurePh();
 }
 
 const char *stateString() {
@@ -104,7 +181,7 @@ const char *stateString() {
 
 void publishTelemetry() {
   lastTelemetryAt = millis();
-  proto::publishTelemetry(stateString(), distanceCm, feedPct);
+  proto::publishTelemetry(stateString(), distanceCm, feedPct, phValid, phValue, phMv);
 }
 
 void onMqttMessage(const char *topic, const uint8_t *payload, unsigned int len) {
@@ -140,6 +217,8 @@ bool feedStart(int portions, bool scheduled, const char *feedTime, const char *a
 void finishFeed() {
   phase = FEED_IDLE;
   hw::servoClose();
+  // Level baru berubah: riwayat median sebelum pakan sudah tidak relevan.
+  hw::resetDistanceFilter();
   measureDistance();
 
   if (jobScheduled) {
@@ -289,6 +368,10 @@ String stateSnapshotJson() {
   if (feedPct >= 0) {
     doc["feed_level_pct"] = feedPct;
   }
+  if (phValid) {
+    doc["ph"] = roundf(phValue * 100.0f) / 100.0f;
+    doc["ph_mv"] = (int)roundf(phMv);
+  }
   if (hw::clockValid()) {
     doc["rtc"] = hw::clockIso();
   }
@@ -305,6 +388,12 @@ String stateSnapshotJson() {
 void sensorTick() {
   const uint32_t now = millis();
   if (now - lastSensorAt < SENSOR_INTERVAL_MS) {
+    return;
+  }
+  // Saat gate bergerak, arus servo menarik tegangan 5 V turun (belum ada
+  // kapasitor bypass), dan echo ultrasonik ikut kacau. Ukur hanya saat idle;
+  // finishFeed() tetap mengukur sekali setelah servo benar-benar diam.
+  if (phase != FEED_IDLE) {
     return;
   }
   lastSensorAt = now;
@@ -377,6 +466,7 @@ void displayTick() {
   hw::DisplayData data;
   data.distanceCm = distanceCm;
   data.feedPct = feedPct;
+  data.feedWarnLevel = feedWarnLevel;
   data.wifiOk = net::wifiConnected();
   data.mqttOk = net::connected();
   data.clockValid = hw::clockValid();
@@ -432,6 +522,7 @@ void setup() {
   Serial.printf("\n[feeder] fw %s\n", FW_VERSION);
 
   hw::begin();
+  measurePh();
   if (hw::clockValid()) {
     Serial.printf("[rtc] waktu boot dari RTC: %s\n", hw::clockIso().c_str());
   } else {
@@ -464,6 +555,7 @@ void loop() {
   ntpTick();
   feedTick();
   sensorTick();
+  phTick();
   scheduleTick();
   telemetryTick();
   displayTick();

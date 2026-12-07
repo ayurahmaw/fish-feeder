@@ -162,13 +162,14 @@ Semua topik memakai format `<prefix>/<device_id>/<jenis>`. Prefix default di kod
 | Topik | Arah | Isi / Payload |
 |---|---|---|
 | `feeder/<device_id>/status` | device → platform | `online` / `offline` (string, **retained**; LWT saat device mati) |
-| `feeder/<device_id>/telemetry` | device → platform | JSON: `{device, state, distance_cm, ts}` |
+| `feeder/<device_id>/telemetry` | device → platform | JSON: `{device, state, distance_cm, feed_level_pct, ph, ph_mv, ts}` |
 | `feeder/<device_id>/state` | device → platform | Snapshot state lengkap (jadwal, RTC, level pakan) |
 | `feeder/<device_id>/command` | platform → device | JSON: `{command_id, type, payload, timestamp}` |
 | `feeder/<device_id>/ack` | device → platform | JSON: `{command_id, result, message, ts}` — **wajib** untuk setiap command |
 
-- **Telemetry payload (target):** `{"device": "feeder01", "state": "idle", "distance_cm": 12.5, "ts": "2026-10-02T13:38:14Z"}`
+- **Telemetry payload (target):** `{"device": "feeder01", "state": "idle", "distance_cm": 12.5, "feed_level_pct": 87, "ph": 7.02, "ph_mv": 1523, "ts": "2026-10-02T13:38:14Z"}`
   - Persen sisa pakan dihitung **aplikasi** dari kalibrasi: `pct = (empty_cm − distance_cm) / (empty_cm − full_cm) × 100` (dibatasi 0–100). Aplikasi juga menerima `feed_level_pct` / `level` dari device bila firmware menghitung sendiri.
+  - `ph` (pH terkalibrasi) dan `ph_mv` (tegangan median probe) **opsional**: dihilangkan saat probe tidak valid. Iterasi ini belum menyimpan pH ke database; handler aplikasi mengabaikan key baru sampai migrasi skema dilakukan. Tidak ada pengukuran suhu.
 - **Command types:** `manual_feed`, `set_schedule`, `set_threshold`, `set_rtc`, `get_state`.
 - **Korelasi:** `command_id` di-echo persis di `ack`; tanpa ack dalam 30 detik → `timeout`.
 - Rincian lengkap kontrak device ada di **§10 Protokol Device**.
@@ -179,7 +180,7 @@ Semua topik memakai format `<prefix>/<device_id>/<jenis>`. Prefix default di kod
 - `feeding_logs`: *history* pemberian pakan, porsi, waktu eksekusi.
 - `notifications`: log peringatan (habis, menipis, gagal, offline).
 - `schedules`: jam + porsi penjadwalan otomatis (berlaku tiap hari).
-- `telemetry`: *time-series* jarak/persentase sisa pakan.
+- `telemetry`: *time-series* jarak/persentase sisa pakan (`ph`/`ph_mv` belum disimpan).
 - **View `v_device_status`**: gabungan device + telemetry terbaru + flag `is_low`/`is_empty`.
 - Skema kolom lengkap ada di **§11 Desain Database**.
 
@@ -285,6 +286,9 @@ Format target firmware (jarak mentah dari sensor ultrasonik — aplikasi yang me
   "device": "feeder01",
   "state": "idle",
   "distance_cm": 12.5,
+  "feed_level_pct": 87,
+  "ph": 7.02,
+  "ph_mv": 1523,
   "ts": "2026-09-23T13:00:00Z"
 }
 ```
@@ -295,7 +299,12 @@ Format target firmware (jarak mentah dari sensor ultrasonik — aplikasi yang me
 | `state` | ya | `idle` / `feeding` / `error` |
 | `distance_cm` | target utama | jarak sensor ke permukaan pakan (cm). Persen dihitung aplikasi: `(empty_cm − distance) / (empty_cm − full_cm) × 100` |
 | `feed_level_pct` | alternatif | boleh menggantikan `distance_cm` jika firmware sudah hitung sendiri persen |
+| `ph` | opsional (pH) | pH hasil kalibrasi dua titik; dihilangkan bila probe invalid (< 100 mV atau > 3200 mV) |
+| `ph_mv` | opsional (pH) | tegangan median probe dalam mV; hanya untuk kalibrasi/diagnosa, dihilangkan bersama `ph` |
 | `ts` | opsional | ISO-8601; DB pakai waktu terima jika tidak ada |
+
+Catatan: `ph`/`ph_mv` saat ini **belum dipersist** ke SQLite — `telemetry` masih menyimpan
+`distance_cm`, `feed_level_pct`, dan `state`. Menyimpannya butuh migrasi skema terpisah.
 
 Aplikasi juga menerima format lama `{ "level": 50 }` (Node-RED) — kompatibel.
 
@@ -340,6 +349,7 @@ Aturan:
 - [ ] Subscribe `feeder/feeder01/command`
 - [ ] **Abaikan pesan yang topic-nya bukan `feeder/feeder01/command`** (lihat catatan §10.1)
 - [ ] Publish telemetry periodik dengan `distance_cm`
+- [ ] Publish `ph`/`ph_mv` dari probe pH (opsional, dihilangkan saat probe invalid)
 - [ ] **Echo `command_id`** di setiap ack, kirim untuk sukses MAUPUN gagal
 - [ ] State `feeding` saat motor jalan
 - [ ] Reconnect otomatis + publish birth ulang saat sambungan kembali
@@ -415,6 +425,10 @@ Constraint: `CHECK (sensor_full_cm < sensor_empty_cm)`.
 | `state` | TEXT NULL | `idle` / `feeding` / `error` |
 | `recorded_at` | TEXT | Waktu masuk (default `strftime(...)`) |
 Index: `(device_id, recorded_at)`.
+
+Catatan: `ph`/`ph_mv` yang dikirim firmware **belum** punya kolom di tabel ini; handler
+`handle_telemetry` saat ini mengabaikannya. Migrasi kolom/tabel sensor terpisah diperlukan bila
+nilai pH ingin ikut tersimpan dan ditampilkan di dashboard.
 
 **`schedules`** — jadwal pakan, berlaku tiap hari (FR-05)
 | Kolom | Tipe | Keterangan |

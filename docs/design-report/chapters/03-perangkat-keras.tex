@@ -132,6 +132,10 @@ pembagi 1 k$\Omega$ / 2 k$\Omega$. \\
 Open-drain; DS3231 dan LCD. \\
 \code{PIN_SCL} & \PinScl & I\textsuperscript{2}C clock & keluar & 3.3 V & Jam bus
 \IicClock. \\
+\code{PIN_PH_ADC} & \PinPh & AOUT probe pH V2 & masuk & 3.3 V & ADC1;
+keluaran modul 0--3.0 V sehingga tanpa pembagi. \\
+\code{PIN_TURBIDITY_ADC} & \PinTurbidity & AOUT turbidity & masuk & 5 V dibagi &
+Reserved; wajib pembagi ke $\le$3.3 V. \\
 \bottomrule
 \end{tabular}
 \end{table}
@@ -158,9 +162,10 @@ program. \\
 dan log serial. \\
 0, 2, 12, 15 & terlarang & Pin boot strapping; GPIO 2 sekaligus terhubung ke LED
 bawaan papan. \\
-34--39 & terlarang & Masukan saja, tanpa pull-up internal dan tanpa keluaran. \\
+34--39 & masukan saja & Tanpa pull-up internal dan tanpa keluaran; boleh untuk
+ADC, tidak untuk aktuator. GPIO 34 dan 35 dipakai probe pH dan turbidity. \\
 20, 24, 28--31 & tidak tersedia & Tidak dibawa keluar pada modul 30 pin. \\
-2, 4, 12, 14, 15, 16, 17, 19, 23, 25, 26, 27, 32, 33, 34, 35, 36, 39 & tidak
+2, 4, 12, 14, 15, 16, 17, 19, 23, 25, 26, 27, 32, 33, 36, 39 & tidak
 dipakai & Sisa pin modul yang bebas untuk penambahan, dengan memperhatikan baris di
 atas. \\
 \bottomrule

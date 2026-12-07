@@ -5,8 +5,9 @@
 namespace hw {
 
 struct DisplayData {
-  float distanceCm;  // < 0 when the reading is invalid
-  int feedPct;       // < 0 when unknown
+  float distanceCm;       // < 0 when the reading is invalid
+  int feedPct;            // < 0 when unknown
+  uint8_t feedWarnLevel;  // 0 normal, 1 running low, 2 empty
   bool wifiOk;
   bool mqttOk;
   bool clockValid;
@@ -20,7 +21,20 @@ void servoOpen();
 void servoClose();
 
 // < 0 when the sensor is absent, out of range, or not answering.
+// Nilainya median dari beberapa ping terakhir (lihat SENSOR_SAMPLES).
 float readDistanceCm();
+// Buang riwayat median; panggil setelah level berubah mendadak (selesai pakan).
+void resetDistanceFilter();
+
+struct PhReading {
+  bool valid;  // false bila board tidak terpasang atau tegangan di luar rentang
+  float ph;    // < 0 saat invalid
+  float mv;    // tegangan median (mV), tetap diisi walau invalid untuk diagnosa
+};
+
+// Satu sampel ADC ditambahkan per pemanggilan (pola sama dengan readDistanceCm).
+PhReading readPh();
+void resetPhFilter();
 
 bool clockValid();
 void clockNow(int &y, int &mo, int &d, int &h, int &mi, int &s);

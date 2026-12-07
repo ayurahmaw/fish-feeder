@@ -40,6 +40,13 @@ else
     PIN_ECHO:PinEcho
     PIN_SDA:PinSda
     PIN_SCL:PinScl
+    PIN_PH_ADC:PinPh
+    PIN_TURBIDITY_ADC:PinTurbidity
+    PH_INTERVAL_MS:PhIntervalMs
+    PH_CAL_PH_A:PhCalPhA
+    PH_CAL_MV_A:PhCalMvA
+    PH_CAL_PH_B:PhCalPhB
+    PH_CAL_MV_B:PhCalMvB
     PORTION_OPEN_MS:PortionOpenMs
     SERVO_SETTLE_MS:SettleMs
     PORTION_GAP_MS:GapMs

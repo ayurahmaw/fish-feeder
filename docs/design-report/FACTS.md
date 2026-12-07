@@ -38,12 +38,14 @@ Topik lengkap = `feeder-ayurahmaw/<device_id>/<kind>`.
 | `PIN_ECHO` | 18 | echo HC-SR04 (lewat pembagi 1k/2k) |
 | `PIN_SDA` | 21 | I²C SDA (DS3231 + LCD) |
 | `PIN_SCL` | 22 | I²C SCL |
+| `PIN_PH_ADC` | 34 | AOUT probe pH V2 (ADC1, input-only, tanpa divider) |
+| `PIN_TURBIDITY_ADC` | 35 | reserved turbidity (ADC1, input-only, wajib divider) |
 
 I²C: 100 kHz (tidak ada `Wire.setClock()`), alamat DS3231 `0x68`, LCD PCF8574 `0x27` (alternatif `0x3F`).
 
-Pin yang **tidak dipakai**: 2, 4, 12, 14, 15, 16, 17, 19, 23, 25, 26, 27, 32, 33, 34, 35, 36, 39.
-Pin **terlarang**: 6–11 (flash SPI), 1/3 (UART0 ke CH340), 0/2/12/15 (boot strapping, 2 = LED onboard),
-34–39 (input-only). 20/24/28–31 tidak ada di modul 30 pin.
+Pin yang **tidak dipakai**: 2, 4, 12, 14, 15, 16, 17, 19, 23, 25, 26, 27, 32, 33, 36, 39.
+Pin **terlarang**: 6–11 (flash SPI), 1/3 (UART0 ke CH340), 0/2/12/15 (boot strapping, 2 = LED onboard).
+34–39 **input-only**: boleh untuk ADC (34/35 sudah dipakai), tidak untuk output. 20/24/28–31 tidak ada di modul 30 pin.
 
 ---
 
@@ -58,6 +60,17 @@ Pin **terlarang**: 6–11 (flash SPI), 1/3 (UART0 ke CH340), 0/2/12/15 (boot str
 
 Nilai lama 5.0/25.0 sudah **tidak dipakai** (dimigrasi 2026-11-19).
 
+### 3.1 pH (DFRobot Gravity Analog pH V2)
+
+- `PIN_PH_ADC` = 34 (ADC1_CH6), `PIN_TURBIDITY_ADC` = 35 (reserved).
+- `PH_INTERVAL_MS` = 3000, `PH_SAMPLES` = 5 → median 15 detik.
+- Kalibrasi dua titik (hasil uji buffer 2026-12-07, VCC 5 V tanpa kapasitor):
+  `PH_CAL_PH_A` = 6.86 @ `PH_CAL_MV_A` = 1888.0 mV;
+  `PH_CAL_PH_B` = 4.00 @ `PH_CAL_MV_B` = 2320.0 mV;
+  slope ≈ -151 mV/pH.
+- `PH_ADC_MIN_MV` = 100, `PH_ADC_MAX_MV` = 3200; di luar itu `ph`/`ph_mv` dihilangkan.
+- Tidak ada pengukuran/kompensasi suhu.
+
 ---
 
 ## 4. Timing (config.h)
@@ -69,6 +82,7 @@ Nilai lama 5.0/25.0 sudah **tidak dipakai** (dimigrasi 2026-11-19).
 | `PORTION_GAP_MS` | 200 ms | jeda antar porsi |
 | `TELEMETRY_INTERVAL_MS` | 15000 ms | publish telemetry |
 | `SENSOR_INTERVAL_MS` | 2000 ms | sampling HC-SR04 |
+| `PH_INTERVAL_MS` | 3000 ms | sampling ADC probe pH |
 | `DISPLAY_INTERVAL_MS` | 500 ms | refresh LCD |
 | `DISPLAY_PAGE_MS` | 4000 ms | ganti halaman LCD saat ada error |
 | `MQTT_RETRY_MS` | 5000 ms | jeda percobaan connect |
@@ -90,7 +104,7 @@ Servo: 50 Hz, pulsa 500–2400 µs, 0° = tutup, 90° = buka. SG90 stall ≈ 700
 
 - `MQTT_BUFFER_SIZE` = 1024 B
 - `COMMAND_QUEUE_SIZE` = 4 (ring buffer, satu perintah di-pop per iterasi `loop()`)
-- Reserve JSON: telemetry 256 B, state 256 B, ack 512 B
+- Reserve JSON: telemetry 320 B, state 256 B, ack 512 B
 - `DEFAULT_THRESHOLD_PCT` = 20
 - NVS keys: `threshold` (Int), `fireDate` (UInt, `y*10000+mo*100+d`), `fireMask` (UInt bitmask),
   `schedules` (String JSON array)
@@ -119,11 +133,12 @@ telemetry; kalau manual, publish telemetry lalu ack.
 ```
 setup():
   Serial.begin(115200) — delay 300 ms
-  hw::begin(): I2C scan, TRIG/ECHO, servo attach (closed), DS3231 probe, LCD probe 0x27→0x3F
+  hw::begin(): I2C scan, ADC pH (GPIO34, 12-bit, 12 dB), TRIG/ECHO, servo attach (closed),
+               DS3231 probe, LCD probe 0x27→0x3F
   proto::begin(): NVS load threshold, fireDate, fireMask, schedules
   net::begin(): WiFi STA, device id dari MAC, hostname, scan, client.setServer, buffer 1024,
                 keepAlive 60, socketTimeout 10, callback
-  splash LCD 3000 ms, ukur jarak
+  splash LCD 3000 ms, ukur pH, ukur jarak
 
 loop():
   net::tick()
@@ -133,6 +148,7 @@ loop():
   ntpTick()
   feedTick()
   sensorTick()   2000 ms
+  phTick()       3000 ms
   scheduleTick() 1000 ms
   telemetryTick() 15000 ms
   displayTick()  500 ms
@@ -152,9 +168,10 @@ loop():
 
 telemetry:
 ```json
-{"device":"feeder-64008c","state":"idle","distance_cm":10.0,"feed_level_pct":50,"ts":"2026-11-19T13:00:00"}
+{"device":"feeder-64008c","state":"idle","distance_cm":10.0,"feed_level_pct":50,"ph":7.02,"ph_mv":1523,"ts":"2026-11-19T13:00:00"}
 ```
 `state` ∈ `idle|feeding|error` (`error` bila jarak invalid). Field dihilangkan bila tidak diketahui.
+`ph`/`ph_mv` opsional (dihilangkan bila probe invalid) dan belum disimpan ke SQLite.
 
 ack:
 ```json

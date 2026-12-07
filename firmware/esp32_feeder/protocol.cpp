@@ -164,7 +164,8 @@ void ack(const char *commandId, const char *result, const String &message) {
   Serial.printf("[ack] %s -> %s (%s)\n", commandId, result, message.c_str());
 }
 
-void publishTelemetry(const char *state, float distanceCm, int feedPct) {
+void publishTelemetry(const char *state, float distanceCm, int feedPct, bool phValid, float ph,
+                      float phMv) {
   JsonDocument doc;
   doc["device"] = net::deviceId();
   doc["state"] = state;
@@ -174,11 +175,20 @@ void publishTelemetry(const char *state, float distanceCm, int feedPct) {
   if (feedPct >= 0) {
     doc["feed_level_pct"] = feedPct;
   }
+  if (phValid && ph >= 0) {
+    doc["ph"] = roundf(ph * 100.0f) / 100.0f;
+    doc["ph_mv"] = (int)roundf(phMv);
+  }
   if (hw::clockValid()) {
     doc["ts"] = hw::clockIso();
   }
-  publishJson("telemetry", doc, 256);
-  Serial.printf("[telemetry] state=%s distance=%.1f pct=%d\n", state, distanceCm, feedPct);
+  publishJson("telemetry", doc, 320);
+  if (phValid && ph >= 0) {
+    Serial.printf("[telemetry] state=%s distance=%.1f pct=%d ph=%.2f\n", state, distanceCm,
+                  feedPct, ph);
+  } else {
+    Serial.printf("[telemetry] state=%s distance=%.1f pct=%d ph=--\n", state, distanceCm, feedPct);
+  }
 }
 
 bool publishScheduledFeed(int portions, const char *feedTime, float distanceCm) {

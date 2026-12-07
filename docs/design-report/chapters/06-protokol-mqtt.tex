@@ -38,7 +38,7 @@ diputar ulang kepada subscriber baru.
 \code{status} & perangkat ke platform & ya & 0 & String \code{online} saat
 connect dan \code{offline} sebagai LWT. Bukan JSON. \\
 \code{telemetry} & perangkat ke platform & tidak & 0 & JSON berisi identitas,
-state, jarak, persentase, dan waktu. \\
+state, jarak, persentase, pH (opsional), dan waktu. \\
 \code{ack} & perangkat ke platform & tidak & 0 & JSON berisi
 \code{command_id}, hasil, pesan, dan waktu. \\
 \code{state} & perangkat ke platform & tidak & 0 & JSON event
@@ -61,19 +61,22 @@ diperiksa pada lapisan aplikasi lewat ack, bukan pada lapisan transport.
 
 \section{Contoh Payload}
 
-Payload telemetri memuat jarak mentah dan persentase hasil hitung firmware. Field
-yang nilainya tidak diketahui dihilangkan, bukan diisi nol, sehingga platform dapat
-membedakan ``jarak tidak terbaca'' dari ``hopper kosong''.
+Payload telemetri memuat jarak mentah, persentase hasil hitung firmware, dan pH
+terkalibrasi bila probe terpasang. Field yang nilainya tidak diketahui dihilangkan,
+bukan diisi nol, sehingga platform dapat membedakan ``jarak tidak terbaca'' dari
+``hopper kosong''.
 
 \begin{lstlisting}[style=report]
 {"device":"feeder-64008c","state":"idle","distance_cm":10.0,
- "feed_level_pct":50,"ts":"2026-11-19T13:00:00"}
+ "feed_level_pct":50,"ph":7.02,"ph_mv":1523,"ts":"2026-11-19T13:00:00"}
 \end{lstlisting}
 
 Nilai \code{state} hanya boleh salah satu dari \code{idle}, \code{feeding}, atau
 \code{error}. Nilai \code{error} dipakai ketika pembacaan jarak tidak valid,
 sehingga dashboard dapat menampilkan keadaan yang jujur alih-alih angka yang
-kebetulan tersisa dari pengukuran lama.
+kebetulan tersisa dari pengukuran lama. Pasangan \code{ph} dan \code{ph_mv}
+dihilangkan bersama ketika tegangan probe berada di luar rentang wajar; pada iterasi
+ini dashboard belum menyimpannya ke basis data.
 
 Event jadwal dipublikasikan setelah perangkat mengeksekusi jadwalnya sendiri.
 Jarak pada event diukur sesudah pemberian pakan, dan justru itu gunanya: platform

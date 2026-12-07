@@ -27,7 +27,20 @@ uint32_t ramBaseMs = 0;
 
 uint8_t page = 0;
 uint32_t pageAt = 0;
+uint8_t page2 = 0;  // halaman baris 2, terpisah dari baris 1
+uint32_t page2At = 0;
+const char *lastWarning = nullptr;  // deteksi peringatan baru vs lanjutan
 uint32_t splashUntil = 0;
+
+// Riwayat ping untuk median berjalan, diisi satu sampel per siklus sensor.
+float history[SENSOR_SAMPLES];
+int stored = 0;
+int next = 0;
+
+// Riwayat tegangan pH (mV) untuk median berjalan.
+float phHistory[PH_SAMPLES];
+int phStored = 0;
+int phNext = 0;
 
 int64_t daysFromCivil(int y, unsigned m, unsigned d) {
   y -= m <= 2;
@@ -87,6 +100,19 @@ float readOnce() {
   return cm;
 }
 
+float phFromMv(float mv) {
+  const float spanMv = PH_CAL_MV_B - PH_CAL_MV_A;
+  if (fabsf(spanMv) < 1.0f) {
+    return -1.0f;
+  }
+  const float ph =
+      PH_CAL_PH_A + (mv - PH_CAL_MV_A) * (PH_CAL_PH_B - PH_CAL_PH_A) / spanMv;
+  if (ph < PH_VALID_MIN || ph > PH_VALID_MAX) {
+    return -1.0f;
+  }
+  return ph;
+}
+
 String pad16(const String &text) {
   String out = text.substring(0, 16);
   while (out.length() < 16) {
@@ -120,6 +146,16 @@ void detectI2c() {
 void begin() {
   Wire.begin(PIN_SDA, PIN_SCL);
   detectI2c();
+
+  analogReadResolution(12);
+#ifdef ADC_ATTEN_DB_12
+  analogSetAttenuation(ADC_ATTEN_DB_12);  // core 3.x, ~0-3,3 V
+#else
+  analogSetAttenuation(ADC_11db);  // core 2.x
+#endif
+  pinMode(PIN_PH_ADC, INPUT);
+  analogReadMilliVolts(PIN_PH_ADC);  // buang sampel pertama setelah set atenuasi
+  Serial.printf("[ph] ADC siap di GPIO%d\n", PIN_PH_ADC);
 
   pinMode(PIN_TRIG, OUTPUT);
   pinMode(PIN_ECHO, INPUT);
@@ -180,42 +216,96 @@ void servoClose() {
 }
 
 float readDistanceCm() {
-  float values[3];
-  int valid = 0;
+  const float cm = readOnce();
+  if (cm < 0) {
+    // Satu ping gagal bukan alasan membuang riwayat; pakai nilai terakhir.
+    if (stored == 0) {
+      return -1.0f;
+    }
+    return history[(next + SENSOR_SAMPLES - 1) % SENSOR_SAMPLES];
+  }
 
-  for (int i = 0; i < 3; i++) {
-    const float cm = readOnce();
-    if (cm > 0) {
-      values[valid++] = cm;
-    } else if (i >= 1 && valid == 0) {
-      break;
+  history[next] = cm;
+  next = (next + 1) % SENSOR_SAMPLES;
+  if (stored < SENSOR_SAMPLES) {
+    stored++;
+  }
+
+  // Median berjalan: satu bacaan liar tidak menggeser hasil, tanpa perlu
+  // beberapa ping beruntun dalam satu panggilan (yang akan memblokir loop).
+  float sorted[SENSOR_SAMPLES];
+  for (int i = 0; i < stored; i++) {
+    sorted[i] = history[i];
+  }
+  for (int i = 0; i < stored - 1; i++) {
+    int smallest = i;
+    for (int j = i + 1; j < stored; j++) {
+      if (sorted[j] < sorted[smallest]) {
+        smallest = j;
+      }
+    }
+    if (smallest != i) {
+      const float t = sorted[i];
+      sorted[i] = sorted[smallest];
+      sorted[smallest] = t;
     }
   }
-  if (valid == 0) {
-    return -1;
+  return sorted[stored / 2];
+}
+
+void resetDistanceFilter() {
+  // Setelah pemberian pakan level berubah mendadak; tanpa reset, median
+  // berjalan masih menahan nilai sebelum pakan selama satu jendela penuh.
+  stored = 0;
+  next = 0;
+}
+
+PhReading readPh() {
+  PhReading out;
+  out.valid = false;
+  out.ph = -1.0f;
+  out.mv = static_cast<float>(analogReadMilliVolts(PIN_PH_ADC));
+
+  // Di luar rentang = board/probe lepas. Jangan pakai nilai lama: kondisi
+  // probe harus terlihat sebagai error, bukan angka pH yang menyesatkan.
+  if (out.mv < PH_ADC_MIN_MV || out.mv > PH_ADC_MAX_MV) {
+    return out;
   }
-  if (valid == 1) {
-    return values[0];
+
+  phHistory[phNext] = out.mv;
+  phNext = (phNext + 1) % PH_SAMPLES;
+  if (phStored < PH_SAMPLES) {
+    phStored++;
   }
-  if (valid == 2) {
-    return (values[0] + values[1]) / 2.0f;
+
+  // Median berjalan, pola sama dengan readDistanceCm().
+  float sorted[PH_SAMPLES];
+  for (int i = 0; i < phStored; i++) {
+    sorted[i] = phHistory[i];
   }
-  if (values[0] > values[1]) {
-    const float t = values[0];
-    values[0] = values[1];
-    values[1] = t;
+  for (int i = 0; i < phStored - 1; i++) {
+    int smallest = i;
+    for (int j = i + 1; j < phStored; j++) {
+      if (sorted[j] < sorted[smallest]) {
+        smallest = j;
+      }
+    }
+    if (smallest != i) {
+      const float t = sorted[i];
+      sorted[i] = sorted[smallest];
+      sorted[smallest] = t;
+    }
   }
-  if (values[1] > values[2]) {
-    const float t = values[1];
-    values[1] = values[2];
-    values[2] = t;
-  }
-  if (values[0] > values[1]) {
-    const float t = values[0];
-    values[0] = values[1];
-    values[1] = t;
-  }
-  return values[1];
+
+  out.mv = sorted[phStored / 2];
+  out.ph = phFromMv(out.mv);
+  out.valid = out.ph >= 0.0f;
+  return out;
+}
+
+void resetPhFilter() {
+  phStored = 0;
+  phNext = 0;
 }
 
 bool clockValid() { return rtcReady || ramClockSet; }
@@ -307,6 +397,21 @@ static String clockLine() {
   return clockDate() + " " + time.substring(0, 5) + " " + DISPLAY_TZ;
 }
 
+// Peringatan level pakan. Kategorinya sudah dihitung pemanggil (termasuk
+// histeresis), jadi di sini hanya menerjemahkan ke teks.
+static const char *feedWarning(const DisplayData &data) {
+  if (data.feedPct < 0) {
+    return nullptr;  // tidak diketahui, jangan menebak
+  }
+  if (data.feedWarnLevel == 2) {
+    return "Pakan Habis!";
+  }
+  if (data.feedWarnLevel == 1) {
+    return "Pakan Menipis!";
+  }
+  return nullptr;
+}
+
 static const char *errorName(const DisplayData &data) {
   if (data.distanceCm < 0) {
     return "Sensor";
@@ -353,9 +458,31 @@ void displayTick(const DisplayData &data, uint32_t nowMs) {
     first = clockLine();
   }
 
-  String second = "Sisa pakan:";
+  // Baris 2: "Sisa Pakan: N%". Di bawah ambang, isinya bergantian dengan
+  // pesan peringatan supaya persentase tetap terbaca.
+  String second = "Sisa Pakan:";
   second += data.feedPct >= 0 ? String(data.feedPct) : String("--");
   second += "%";
+
+  if (const char *warning = feedWarning(data)) {
+    // Saat peringatan baru muncul, tampilkan lebih dulu baru bergantian;
+    // menunggu giliran berarti pengguna melihat angka selama 4 detik penuh.
+    if (warning != lastWarning) {
+      page2 = 1;
+      page2At = nowMs;
+    } else if (nowMs - page2At >= DISPLAY_PAGE_MS) {
+      page2 = (page2 + 1) % 2;
+      page2At = nowMs;
+    }
+    lastWarning = warning;
+    if (page2 == 1) {
+      second = warning;
+    }
+  } else {
+    page2 = 0;
+    page2At = nowMs;
+    lastWarning = nullptr;
+  }
 
   drawLine(0, first);
   drawLine(1, second);

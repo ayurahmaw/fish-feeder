@@ -34,6 +34,8 @@
 \newcommand{\PinEcho}{18}
 \newcommand{\PinSda}{21}
 \newcommand{\PinScl}{22}
+\newcommand{\PinPh}{34}
+\newcommand{\PinTurbidity}{35}
 
 % --- I2C (config.h) -------------------------------------------------------
 \newcommand{\AddrRtc}{0x68}
@@ -54,6 +56,7 @@
 \newcommand{\GapMs}{200}
 \newcommand{\TelemetryMs}{15000}
 \newcommand{\SensorMs}{2000}
+\newcommand{\PhIntervalMs}{3000}
 \newcommand{\DisplayMs}{500}
 \newcommand{\PageMs}{4000}
 \newcommand{\RetryMs}{5000}
@@ -61,6 +64,12 @@
 \newcommand{\WindowS}{60}
 \newcommand{\MaxSchedules}{8}
 \newcommand{\PortionCycleMs}{1300}   % buka 1000 + settle 300
+
+% --- pH (config.h, kalibrasi diisi dari uji buffer) -----------------------
+\newcommand{\PhCalPhA}{6.86}
+\newcommand{\PhCalMvA}{1888.0}
+\newcommand{\PhCalPhB}{4.00}
+\newcommand{\PhCalMvB}{2320.0}
 
 % --- Servo (config.h) -----------------------------------------------------
 \newcommand{\ServoMinUs}{500}
@@ -74,7 +83,7 @@
 \newcommand{\CmdQueue}{4}
 \newcommand{\NvsNamespace}{feeder}
 \newcommand{\DefaultThreshold}{20}
-\newcommand{\ReserveTelemetry}{256}
+\newcommand{\ReserveTelemetry}{320}
 \newcommand{\ReserveState}{256}
 \newcommand{\ReserveAck}{512}
 

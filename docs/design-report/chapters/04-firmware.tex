@@ -61,6 +61,8 @@ lokal, menulis hasilnya ke RTC, menampilkannya di LCD. \\
 saat fase tidak idle. \\
 \code{sensorTick} & \SensorMs{} ms & Mengukur jarak dan menghitung persentase sisa
 pakan. \\
+\code{phTick} & \PhIntervalMs{} ms & Membaca ADC probe pH, menghitung median lima
+sampel, lalu mengonversinya dengan kalibrasi dua titik. \\
 \code{scheduleTick} & satu detik & Memeriksa jadwal lokal terhadap jam RTC dan
 mengeksekusi paling banyak satu jadwal. \\
 \code{telemetryTick} & \TelemetryMs{} ms & Mempublikasikan telemetri berkala. \\
@@ -71,6 +73,13 @@ mengeksekusi paling banyak satu jadwal. \\
 \end{table}
 
 \src{firmware/esp32_feeder/esp32_feeder.ino}
+
+Probe pH dibaca pada GPIO \PinPh{} memakai ADC1 agar tetap bekerja saat WiFi aktif.
+Setiap sampel dikonversi ke milivolt terkalibrasi, disaring dengan median lima sampel
+(\PhIntervalMs{} ms per sampel), lalu dipetakan linear antara dua titik buffer:
+\PhCalPhA{} pada \PhCalMvA{} mV dan \PhCalPhB{} pada \PhCalMvB{} mV. Bacaan di luar
+100--3200 mV dianggap probe lepas dan tidak dipublikasikan. Tidak ada pengukuran suhu
+maupun kompensasi suhu pada iterasi ini.
 
 \section{Mesin Keadaan Gate Pakan}
 
