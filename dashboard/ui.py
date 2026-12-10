@@ -13,9 +13,10 @@ import altair as alt
 import pandas as pd
 import streamlit as st
 
-from i18n import locale
+from i18n import locale, t
 
 PRIMARY = "#087f70"
+SECONDARY = "#3c6eaa"
 WARNING = "#b66a14"
 BORDER = "#dfe8e5"
 
@@ -102,6 +103,14 @@ def num(value, digits: int = 1) -> str:
 
 def level_text(value) -> str:
     return "—" if value is None else f"{float(value):.0f}%"
+
+
+def fmt_ph(value) -> str:
+    return "—" if value is None or pd.isna(value) else f"{float(value):.2f}"
+
+
+def fmt_ntu(value) -> str:
+    return "—" if value is None or pd.isna(value) else f"{float(value):.1f}"
 
 
 def parse_ts(value) -> datetime | None:
@@ -238,6 +247,69 @@ def feed_chart(frame: pd.DataFrame, threshold: float) -> None:
         .encode(y=alt.Y("threshold:Q"))
     )
     st.altair_chart((area + line + rule).properties(height=260), theme=None)
+
+
+def water_charts(
+    frame: pd.DataFrame, ph_min: float, ph_max: float, ntu_max: float
+) -> None:
+    """pH and turbidity history with their alert limits (monitoring only)."""
+    left, right = st.columns(2)
+
+    ph_frame = frame.dropna(subset=["ph"]) if "ph" in frame.columns else frame.iloc[0:0]
+    with left:
+        st.caption(t("ph"))
+        if ph_frame.empty:
+            empty_state("science", t("ph"), t("no_telemetry_range"))
+        else:
+            base = alt.Chart(ph_frame).encode(
+                x=alt.X("recorded_at:T", title=None),
+                tooltip=[
+                    alt.Tooltip(
+                        "recorded_at:T", title=t("time_col"), format="%d %b %H:%M"
+                    ),
+                    alt.Tooltip("ph:Q", title=t("ph"), format=".2f"),
+                ],
+            )
+            band = (
+                alt.Chart(pd.DataFrame({"lo": [ph_min], "hi": [ph_max]}))
+                .mark_rect(color=PRIMARY, opacity=0.10)
+                .encode(y=alt.Y("lo:Q", title=None), y2="hi:Q")
+            )
+            line = base.mark_line(color=PRIMARY, strokeWidth=2).encode(
+                y=alt.Y("ph:Q", title=None, scale=alt.Scale(zero=False))
+            )
+            st.altair_chart((band + line).properties(height=220), theme=None)
+            st.caption(t("legend_ph_band", min=fmt_ph(ph_min), max=fmt_ph(ph_max)))
+
+    ntu_frame = (
+        frame.dropna(subset=["turbidity_ntu"])
+        if "turbidity_ntu" in frame.columns
+        else frame.iloc[0:0]
+    )
+    with right:
+        st.caption(t("turbidity"))
+        if ntu_frame.empty:
+            empty_state("water", t("turbidity"), t("no_telemetry_range"))
+        else:
+            base = alt.Chart(ntu_frame).encode(
+                x=alt.X("recorded_at:T", title=None),
+                tooltip=[
+                    alt.Tooltip(
+                        "recorded_at:T", title=t("time_col"), format="%d %b %H:%M"
+                    ),
+                    alt.Tooltip("turbidity_ntu:Q", title=t("turbidity"), format=".1f"),
+                ],
+            )
+            line = base.mark_line(color=SECONDARY, strokeWidth=2).encode(
+                y=alt.Y("turbidity_ntu:Q", title=None, scale=alt.Scale(zero=False))
+            )
+            rule = (
+                alt.Chart(pd.DataFrame({"limit": [ntu_max]}))
+                .mark_rule(color=WARNING, strokeDash=[4, 4])
+                .encode(y="limit:Q")
+            )
+            st.altair_chart((line + rule).properties(height=220), theme=None)
+            st.caption(t("legend_ntu_limit", max=fmt_ntu(ntu_max)))
 
 
 # --------------------------------------------------------------------------- #

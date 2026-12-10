@@ -47,6 +47,16 @@ else
     PH_CAL_MV_A:PhCalMvA
     PH_CAL_PH_B:PhCalPhB
     PH_CAL_MV_B:PhCalMvB
+    TURB_INTERVAL_MS:TurbIntervalMs
+    TURB_SAMPLES:TurbSamples
+    TURB_DIVIDER_R1:TurbDividerSer
+    TURB_DIVIDER_R2:TurbDividerGnd
+    TURB_ADC_MIN_MV:TurbAdcMinMv
+    TURB_ADC_MAX_MV:TurbAdcMaxMv
+    TURB_CAL_NTU_A:TurbCalNtuA
+    TURB_CAL_MV_A:TurbCalMvA
+    TURB_CAL_NTU_B:TurbCalNtuB
+    TURB_CAL_MV_B:TurbCalMvB
     PORTION_OPEN_MS:PortionOpenMs
     SERVO_SETTLE_MS:SettleMs
     PORTION_GAP_MS:GapMs

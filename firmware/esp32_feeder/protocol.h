@@ -20,6 +20,20 @@ struct Schedule {
   int portions;
 };
 
+// One periodic telemetry frame. Invalid sensor readings are simply flagged and
+// omitted from the JSON, matching the pH contract.
+struct Telemetry {
+  const char *state;
+  float distanceCm;
+  int feedPct;
+  bool phValid;
+  float ph;
+  float phMv;
+  bool turbidityValid;
+  float turbidityNtu;
+  float turbidityMv;
+};
+
 void begin();
 
 // Parsed on arrival so the callback only does cheap work.
@@ -27,8 +41,7 @@ void enqueue(const uint8_t *payload, unsigned int len);
 bool pop(Command &out);
 
 void ack(const char *commandId, const char *result, const String &message);
-void publishTelemetry(const char *state, float distanceCm, int feedPct, bool phValid, float ph,
-                      float phMv);
+void publishTelemetry(const Telemetry &t);
 bool publishScheduledFeed(int portions, const char *feedTime, float distanceCm);
 
 int thresholdPct();

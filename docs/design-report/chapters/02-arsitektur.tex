@@ -5,7 +5,8 @@
 
 Sistem dibangun sebagai dua proses yang longgar terikat. Proses pertama adalah
 \textbf{node perangkat}: satu sketch Arduino di \BoardName{} yang hanya mengenal
-WiFi, broker MQTT, sensor ultrasonik, servo, modul RTC, dan LCD. Proses kedua adalah
+WiFi, broker MQTT, sensor ultrasonik, servo, modul RTC, LCD, probe pH, dan sensor
+turbidity. Proses kedua adalah
 \textbf{platform}: satu proses Python yang di dalamnya broker MQTT, worker ingesti,
 sweeper, basis data SQLite, dan dashboard Streamlit hidup bersama. Keduanya tidak
 pernah memanggil satu sama lain; satu-satunya jalur komunikasi adalah pesan MQTT
@@ -65,8 +66,8 @@ menyalakan worker, menjalankan sweeper, menyimpan label mode untuk sidebar. \\
 pemeriksa apakah port sudah dipakai proses lain. \\
 \file{mqtt.py} & Worker paho: berlangganan empat jenis topik, memecah topik,
 meneruskan payload ke handler, menyimpan tail pesan untuk halaman Live. \\
-\file{handlers.py} & Empat handler pesan masuk, konversi jarak ke persen, dan
-evaluasi alert. \\
+\file{handlers.py} & Empat handler pesan masuk, konversi jarak ke persen, serta
+evaluasi alert pakan dan kualitas air. \\
 \file{commands.py} & Jalur tulis keluar: menulis \code{commands} dan
 \code{feeding_logs} sebelum mempublikasikan perintah. \\
 \file{db.py} & Lapisan akses SQLite: koneksi thread-local, WAL,
@@ -121,11 +122,14 @@ peramban.
 \section{Aliran Data Dua Arah}
 
 Arah naik bersifat \emph{fire and forget}: telemetri dipublikasikan tiap
-\TelemetryMs{} ms dengan QoS~0, status diterbitkan retained saat connect, dan event
-jadwal diterbitkan setelah perangkat mengeksekusi jadwalnya sendiri. Arah turun
+\TelemetryMs{} ms dengan QoS~0 dan membawa jarak, persentase pakan, serta nilai pH
+dan kekeruhan bila sensornya valid; status diterbitkan retained saat connect, dan
+event jadwal diterbitkan setelah perangkat mengeksekusi jadwalnya sendiri. Arah turun
 bersifat \emph{request-response}: platform menyimpan baris perintah lebih dahulu,
 mempublikasikan dengan QoS~1, lalu menunggu ack yang membawa \code{command_id} yang
 sama; bila ack tidak datang dalam \CmdTimeoutS{} detik, sweeper menyelesaikannya.
+Tidak ada perintah untuk sensor kualitas air: nilainya hanya dipantau, sedangkan
+ambang peringatannya dievaluasi di platform.
 
 Pemisahan itu tercermin pada pekerjaan masing-masing pihak. Perangkat bertanggung
 jawab atas aktuasi dan penjadwalan; platform atas pencatatan, agregasi, notifikasi,

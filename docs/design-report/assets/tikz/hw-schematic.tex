@@ -1,6 +1,9 @@
 % Full wiring schematic — ESP32 autofeeder (circuitikz)
-% Pins/nets from FACTS.md: GPIO 13 / 5 / 18 / 21 / 22, 1k+2k ECHO divider,
-% 5 V and 3.3 V domains, DS3231 (0x68) and PCF8574 LCD (0x27 / 0x3F) on one bus.
+% Pins/nets from FACTS.md: GPIO 13 / 5 / 18 / 21 / 22, GPIO 34 / 35 (ADC1),
+% 1k+2k ECHO divider, 10k+20k turbidity divider, 5 V and 3.3 V domains,
+% DS3231 (0x68) and PCF8574 LCD (0x27 / 0x3F) on one bus.
+% Capacitors: C1 = 470-1000 uF bulk on the servo rail; C2/C3 = 100 nF bypass
+% (one at each analog module, VCC to GND). The two roles are not interchangeable.
 \documentclass[border=8pt]{standalone}
 \usepackage{xcolor}          % \definecolor must exist before colors.tex is read
 \input{preamble/colors}
@@ -31,7 +34,6 @@
   pin/.style={fill=white, draw=ink, line width=0.6pt},
   netlab/.style={font=\sffamily\footnotesize, inner sep=1.5pt},
 ]
-\ctikzset{bipoles/length=1.0cm, resistors/scale=0.8, capacitors/scale=0.9, label/align=smart}
 
 % =========================================================================
 % Nets at the top
@@ -103,18 +105,24 @@
 \draw[p5] (0.50,15.90) -- (0.50,5.10);
 \draw[p5] (0.50,5.10) -- (0.80,5.10);
 
+% riser continues to the water-quality modules
+\draw[p5] (0.50,5.10) -- (0.50,2.80);
+
 % TRIG
 \draw[sig] (3.40,9.60) -- (6.70,9.60);
 \node[anchor=south, text=ink, netlab] at (4.55,9.66) {TRIG\_5V};
 
 % ECHO + 1k / 2k divider
-\draw[sig] (3.40,9.00) -- (4.00,9.00);
-\draw (4.00,9.00) to[R] (5.00,9.00);
+\draw[sig] (3.40,9.00) -- (4.28,9.00);
+\draw[draw=ink, fill=white, line width=0.8pt] (4.28,8.86) rectangle (4.72,9.14);
+\draw[sig] (4.72,9.00) -- (5.00,9.00);
 \node[anchor=north west, text=ink, netlab] at (3.44,8.94) {ECHO\_RAW\_5V};
 \node[anchor=south, text=ink, netlab] at (4.55,9.06) {$R_1$ = 1\,k$\Omega$};
 \draw[sig] (5.00,9.00) -- (5.55,9.00);
 \fill[ink] (5.55,9.00) circle (1.7pt);
-\draw (5.55,9.00) to[R] (5.55,8.00);
+\draw[ink] (5.55,9.00) -- (5.55,8.72);
+\draw[draw=ink, fill=white, line width=0.8pt] (5.41,8.72) rectangle (5.69,8.28);
+\draw[ink] (5.55,8.28) -- (5.55,8.00);
 \node[anchor=east, text=ink, netlab] at (5.30,8.45) {$R_2$ = 2\,k$\Omega$};
 \node[ground] at (5.55,8.00) {};
 \draw[sig] (5.55,9.00) -- (6.70,9.00);
@@ -127,10 +135,13 @@
 % =========================================================================
 % Bulk capacitor across the servo supply
 % =========================================================================
-\draw (6.20,15.90) to[C] (6.20,14.90);
+\draw[crit] (6.20,15.90) -- (6.20,15.53);
+\draw[crit, line width=2pt] (5.95,15.53) -- (6.45,15.53);
+\draw[crit, line width=2pt] (5.95,15.37) -- (6.45,15.37);
+\draw[crit] (6.20,15.37) -- (6.20,14.90);
 \node[ground] at (6.20,14.90) {};
-\node[anchor=south, text=crit, netlab, align=center] at (6.20,16.02)
-  {$C_1$ = 470--1000\,$\mu$F\\bulk, near servo};
+\node[anchor=east, text=crit, netlab, align=right] at (6.02,16.02)
+  {$C_1$ = 470--1000\,$\mu$F\\bulk on the servo rail};
 
 % =========================================================================
 % J2 — optional external 5 V supply
@@ -146,7 +157,102 @@
 % ground tie to the ESP32 ground (common GND)
 \draw[opt] (3.90,4.20) -- (4.80,4.20) -- (4.80,7.10) -- (7.60,7.10) -- (7.60,7.44);
 \node[anchor=south west, text=muted, font=\sffamily\footnotesize, inner sep=1.5pt]
-  at (4.95,7.14) {common GND (tie)};
+  at (4.95,7.14) {common GND};
+
+% =========================================================================
+% Water-quality sensors (5 V supply, ADC1 input)
+% =========================================================================
+% J3 — pH probe module: AOUT is already 0-3.0 V, so it goes straight to GPIO34.
+\draw[mod5] (0.60,0.20) rectangle (2.60,2.30);
+\node[anchor=north, font=\sffamily\bfseries\footnotesize, text=crit] at (1.60,2.22)
+  {J3 \;\textemdash\; pH V2};
+\node[anchor=north, align=center, font=\sffamily\scriptsize, text=ink] at (1.60,1.94)
+  {AOUT 0--3.0 V\\no divider};
+\node[pin] at (1.20,2.30) {};
+\node[anchor=south, text=crit, font=\sffamily\footnotesize, inner sep=1.5pt] at (1.20,2.36)
+  {VCC};
+\node[pin] at (1.20,0.20) {};
+\node[anchor=north, text=navy, font=\sffamily\footnotesize, inner sep=1.5pt] at (1.20,0.14)
+  {GND};
+\node[pin] at (2.60,1.20) {};
+\node[anchor=east, text=ink, font=\sffamily\footnotesize, inner sep=2.5pt] at (2.52,1.20)
+  {AOUT};
+
+\draw[gnd] (1.20,0.20) -- (1.20,-0.20);
+\node[ground] at (1.20,-0.20) {};
+
+% J4 — turbidity module: 0-4.5 V AOUT must pass the 10k / 20k divider.
+\draw[mod5] (2.90,0.20) rectangle (5.10,2.30);
+\node[anchor=north, font=\sffamily\bfseries\footnotesize, text=crit] at (4.00,2.22)
+  {J4 \;\textemdash\; Turbidity};
+\node[anchor=north, align=center, font=\sffamily\scriptsize, text=ink] at (4.00,1.94)
+  {0--4.5 V\\divider required};
+\node[pin] at (3.40,2.30) {};
+\node[anchor=south, text=crit, font=\sffamily\footnotesize, inner sep=1.5pt] at (3.40,2.36)
+  {VCC};
+\node[pin] at (3.40,0.20) {};
+\node[anchor=north, text=navy, font=\sffamily\footnotesize, inner sep=1.5pt] at (3.40,0.14)
+  {GND};
+\node[pin] at (5.10,1.20) {};
+\node[anchor=east, text=ink, font=\sffamily\footnotesize, inner sep=2.5pt] at (5.02,1.20)
+  {AOUT};
+
+% +5 V bus for both modules
+\draw[p5] (0.50,3.00) -- (3.40,3.00);
+\draw[p5] (1.20,3.00) -- (1.20,2.36);
+\draw[p5] (3.40,3.00) -- (3.40,2.36);
+\fill[crit] (1.20,3.00) circle (1.6pt);
+
+\draw[gnd] (3.40,0.20) -- (3.40,-0.20);
+\node[ground] at (3.40,-0.20) {};
+
+% Turbidity divider: R3 series, R4 to GND, tap -> GPIO35
+\draw[sig] (5.10,1.20) -- (5.31,1.20);
+\draw[draw=ink, fill=white, line width=0.8pt] (5.31,1.09) rectangle (5.69,1.31);
+\draw[sig] (5.69,1.20) -- (5.75,1.20);
+\fill[ink] (5.75,1.20) circle (1.7pt);
+\draw[ink] (5.75,1.20) -- (5.75,0.92);
+\draw[draw=ink, fill=white, line width=0.8pt] (5.61,0.92) rectangle (5.89,0.68);
+\draw[ink] (5.75,0.68) -- (5.75,0.40);
+\node[ground] at (5.75,0.40) {};
+\draw[sig] (5.75,1.20) -- (5.75,11.60) -- (6.70,11.60);
+
+% pH AOUT straight into GPIO34, routed under the modules
+\draw[sig] (2.60,1.20) -- (2.60,-0.80) -- (6.10,-0.80);
+\draw[sig] (6.10,-0.80) -- (6.10,12.20) -- (6.70,12.20);
+\node[pin] at (6.70,12.20) {};
+\node[anchor=west, text=ink, font=\sffamily\footnotesize, inner sep=2.5pt] at (6.80,12.20)
+  {GPIO34};
+\node[pin] at (6.70,11.60) {};
+\node[anchor=west, text=ink, font=\sffamily\footnotesize, inner sep=2.5pt] at (6.80,11.60)
+  {GPIO35};
+
+% =========================================================================
+% Bypass capacitors — 100 nF at each analog module. C1 above is bulk on the
+% servo rail; it is NOT the bypass and does not replace these two.
+% =========================================================================
+\node[anchor=south, text=crit, font=\sffamily\scriptsize, inner sep=1.5pt]
+  at (0.85,-1.10) {+5 V};
+\draw[crit] (0.85,-1.10) -- (0.85,-1.44);
+\draw[ink, line width=1.8pt] (0.62,-1.44) -- (1.08,-1.44);
+\draw[ink, line width=1.8pt] (0.62,-1.58) -- (1.08,-1.58);
+\draw[gnd] (0.85,-1.58) -- (0.85,-1.95);
+\node[ground] at (0.85,-1.95) {};
+\node[anchor=north, align=center, font=\sffamily\scriptsize, text=ink]
+  at (0.85,-2.38) {$C_2$ = 100\,nF\\bypass at J3};
+
+\node[anchor=south, text=crit, font=\sffamily\scriptsize, inner sep=1.5pt]
+  at (2.85,-1.10) {+5 V};
+\draw[crit] (2.85,-1.10) -- (2.85,-1.44);
+\draw[ink, line width=1.8pt] (2.62,-1.44) -- (3.08,-1.44);
+\draw[ink, line width=1.8pt] (2.62,-1.58) -- (3.08,-1.58);
+\draw[gnd] (2.85,-1.58) -- (2.85,-1.95);
+\node[ground] at (2.85,-1.95) {};
+\node[anchor=north, align=center, font=\sffamily\scriptsize, text=ink]
+  at (2.85,-2.38) {$C_3$ = 100\,nF\\bypass at J4};
+
+\node[anchor=north west, font=\sffamily\scriptsize, text=muted] at (0.55,-3.12)
+  {one 100 nF ceramic per analog module, VCC to GND, at the module};
 
 % =========================================================================
 % 3.3 V side — DS3231 and LCD1602 / PCF8574
@@ -204,13 +310,13 @@
 \draw[draw=ink, line width=0.8pt, fill=white] (11.28,2.94) rectangle (11.67,3.12);
 \draw[draw=ink, line width=0.8pt] (11.10,3.03) -- (11.28,3.03);
 \draw[draw=ink, line width=0.8pt] (11.67,3.03) -- (11.85,3.03);
-\node[anchor=west, font=\sffamily\footnotesize, inner sep=1.5pt] at (11.95,3.03)
-  {resistor divider 1 k$\Omega$ / 2 k$\Omega$};
+\node[anchor=west, font=\sffamily\footnotesize, inner sep=1.5pt] at (11.90,3.03)
+  {divider 1k+2k / 10k+20k};
 \node[ground, scale=0.7] at (11.45,2.62) {};
 \node[anchor=west, font=\sffamily\footnotesize, inner sep=1.5pt] at (11.95,2.62)
-  {GND, common to both domains};
+  {GND, common ground};
 \node[anchor=west, font=\sffamily\footnotesize, text=muted, inner sep=1.5pt] at (11.05,2.28)
-  {no dot at a crossing = not connected};
+  {no dot = not connected};
 
 \end{tikzpicture}
 \end{document}

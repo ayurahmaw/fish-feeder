@@ -1,6 +1,6 @@
 % Hardware block diagram — ESP32 autofeeder
-% Numbers from FACTS.md (GPIO 13/5/18/21/22, 1k+2k divider, 50 Hz, 500-2400 us,
-% 3.0/17.0 cm, I2C 0x68 / 0x27 / 0x3F).
+% Numbers from FACTS.md (GPIO 13/5/18/21/22, 34/35 ADC1, 1k+2k and 10k+20k dividers,
+% 50 Hz, 500-2400 us, 3.0/17.0 cm, I2C 0x68 / 0x27 / 0x3F).
 \documentclass[border=8pt]{standalone}
 \usepackage{xcolor}          % \definecolor must exist before colors.tex is read
 \input{preamble/colors}
@@ -67,24 +67,24 @@
   at (3.15,13.22) {dashed outline = optional};
 
 % --- +5 V rail -----------------------------------------------------------
-\draw[fivev] (0.55,11.40) -- (8.60,11.40);
-\node[anchor=north west, text=crit, inner sep=2pt] at (2.05,11.33) {+5 V rail};
+\draw[fivev] (0.55,12.60) -- (8.60,12.60);
+\node[anchor=north west, text=crit, inner sep=2pt] at (2.05,12.53) {+5 V rail};
 
-\draw[fivev, -{Stealth[length=1.8mm]}] (1.20,13.30) -- (1.20,11.42);
-\draw[fivev, -{Stealth[length=1.8mm]}] (4.50,13.30) -- (4.50,11.42);
+\draw[fivev, -{Stealth[length=1.8mm]}] (1.20,13.30) -- (1.20,12.62);
+\draw[fivev, -{Stealth[length=1.8mm]}] (4.50,13.30) -- (4.50,12.62);
 
 % --- SG90 servo ----------------------------------------------------------
 \node[blk, minimum width=2.6cm, minimum height=2.2cm] (servo) at (1.90,9.50)
   {\textbf{SG90 servo}\\[1pt] gate actuator\\[2pt]
    PWM 50\,Hz\\ 500--2400\,$\mu$s\\ 5\,V, 700\,mA stall};
-\draw[fivev, -{Stealth[length=1.8mm]}] (1.40,10.60) -- (1.40,11.38);
+\draw[fivev, -{Stealth[length=1.8mm]}] (1.40,10.60) -- (1.40,12.58);
 \draw[gndl,  -{Stealth[length=1.8mm]}] (3.05,8.40)  -- (3.05,4.87);
 
 % --- HC-SR04 -------------------------------------------------------------
 \node[blk, minimum width=2.4cm, minimum height=2.0cm] (sonar) at (4.80,7.10)
   {\textbf{HC-SR04}\\[1pt] ultrasonic\\[2pt]
    TRIG / ECHO\\ 5\,V supply\\ 3.0--17.0\,cm};
-\draw[fivev, -{Stealth[length=1.8mm]}] (4.95,8.10) -- (4.95,11.38);
+\draw[fivev, -{Stealth[length=1.8mm]}] (4.95,8.10) -- (4.95,12.58);
 \draw[gndl,  -{Stealth[length=1.8mm]}] (3.90,6.10) -- (3.90,4.87);
 
 % --- bulk capacitor ------------------------------------------------------
@@ -98,11 +98,11 @@
 \node[anchor=west, text=ink, inner sep=1.5pt, font=\sffamily\footnotesize]
   at (0.62,6.36) {470--1000\,$\mu$F};
 \node[anchor=west, text=muted, inner sep=1.5pt, font=\sffamily\footnotesize]
-  at (0.62,6.02) {near servo};
+  at (0.62,6.02) {bulk, servo rail};
 
 % --- servo PWM signal ----------------------------------------------------
 \draw[pwm] (3.20,9.60) -- (8.58,9.60);
-\node[anchor=south west, text=warn, inner sep=1pt] at (6.35,9.68) {PWM 50\,Hz};
+\node[anchor=south west, text=warn, inner sep=1pt] at (3.60,9.68) {PWM 50\,Hz};
 
 % --- HC-SR04 signals + ECHO divider --------------------------------------
 \draw[gpio] (6.00,7.60) -- (8.58,7.60);
@@ -120,6 +120,15 @@
 \node[anchor=north east, text=ok, inner sep=1.5pt, font=\sffamily\footnotesize] at (8.44,6.46) {ECHO 3V3};
 
 
+% --- water-quality sensors (ADC1, 5 V domain) ----------------------------
+\node[blk, minimum width=2.2cm, minimum height=1.15cm] (ph) at (6.40,11.95)
+  {\textbf{pH probe V2}\\[1pt] AOUT 0--3.0\,V\\ no divider};
+\node[blk, minimum width=2.2cm, minimum height=1.25cm] (turb) at (6.40,10.55)
+  {\textbf{Turbidity}\\[1pt] AOUT 0--4.5\,V\\ 10k/20k divider};
+
+\draw[gpio] (7.50,11.95) -- (8.58,11.95);
+\draw[gpio] (7.50,10.55) -- (8.58,10.55);
+
 % =========================================================================
 % ESP32 board (sits between the two domains)
 % =========================================================================
@@ -130,7 +139,8 @@
 \node[anchor=north, text=ink] at (9.65,12.70) {30-pin};
 \node[anchor=north, text=muted, font=\sffamily\footnotesize] at (9.65,12.36) {3.3 V logic};
 
-\node[anchor=west, text=crit,   inner sep=1.5pt] at (8.68,11.40) {VIN 5\,V};
+\node[anchor=west, text=ink,    inner sep=1.5pt] at (8.68,11.95) {GPIO 34};
+\node[anchor=west, text=ink,    inner sep=1.5pt] at (8.68,10.55) {GPIO 35};
 \node[anchor=west, text=warn,   inner sep=1.5pt] at (8.68,9.60)  {GPIO 13};
 \node[anchor=west, text=ink,    inner sep=1.5pt] at (8.68,7.60)  {GPIO 5};
 \node[anchor=west, text=ink,    inner sep=1.5pt] at (8.68,6.60)  {GPIO 18};
@@ -211,7 +221,7 @@
   2.60/gndl/{GND, shared by both domains},
   2.26/iic/{I\textsuperscript{2}C bus (SDA / SCL)},
   1.92/pwm/{PWM, 50 Hz, 500--2400 $\mu$s},
-  1.58/gpio/{GPIO pulse (TRIG / ECHO)},
+  1.58/gpio/{GPIO pulse / ADC1 analog input},
   1.24/mech/{mechanical link / measurement}}={
   \draw[\st] (9.70,\yy) -- (10.55,\yy);
   \node[anchor=west, inner sep=1.5pt] at (10.65,\yy) {\lab};

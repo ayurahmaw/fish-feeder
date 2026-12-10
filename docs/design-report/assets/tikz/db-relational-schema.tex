@@ -27,27 +27,28 @@
 % =========================================================================
 % devices (core / identity)
 % =========================================================================
-\filldraw[box, fill=white, draw=accent] (0.60,11.90) rectangle (4.20,16.20);
+\filldraw[box, fill=white, draw=accent] (0.60,11.55) rectangle (4.20,16.20);
 \filldraw[fill=accentLight, draw=accent, line width=0.9pt] (0.60,15.70) rectangle (4.20,16.20);
 \node[anchor=west, font=\sffamily\bfseries\footnotesize, text=accent] at (0.72,15.95) {devices};
 \node[pk] (p1) at (0.74,15.40) {\underline{id}};
 \node[tag] at (4.10,15.40) {PK};
 \foreach \r [count=\i from 1] in {device\_code, name, location, timezone, sensor\_full\_cm,
-   sensor\_empty\_cm, low\_feed\_threshold\_pct, is\_online, last\_seen\_at, created\_at, updated\_at}{%
-  \node[row] at (0.74,15.40-0.30*\i) {\r};}
+   sensor\_empty\_cm, low\_feed\_threshold\_pct, {ph\_min, ph\_max}, turbidity\_max\_ntu,
+   is\_online, last\_seen\_at, created\_at, updated\_at}{%
+  \node[row] at (0.74,15.40-0.285*\i) {\r};}
 \node[tag] at (4.10,15.10) {U};
 
 % =========================================================================
 % telemetry (time-series)
 % =========================================================================
-\filldraw[box, fill=white, draw=navy] (5.60,10.40) rectangle (9.60,12.82);
+\filldraw[box, fill=white, draw=navy] (5.60,9.90) rectangle (9.60,12.82);
 \filldraw[fill=codeBg, draw=navy, line width=0.9pt] (5.60,12.38) rectangle (9.60,12.82);
 \node[anchor=west, font=\sffamily\bfseries\footnotesize, text=navy] at (5.72,12.60) {telemetry};
 \node[pk] (p2) at (5.74,12.08) {\underline{id}};
 \node[tag] at (9.50,12.08) {PK};
 \foreach \r [count=\i from 1] in {\textcolor{navy}{\textrightarrow}\ device\_id, distance\_cm,
-   feed\_level\_pct, state, recorded\_at}{%
-  \node[row] at (5.74,12.08-0.30*\i) {\r};}
+   feed\_level\_pct, state, {ph, ph\_mv}, {turbidity\_ntu, turbidity\_mv}, recorded\_at}{%
+  \node[row] at (5.74,12.08-0.285*\i) {\r};}
 \node[tag] at (9.50,11.78) {FK};
 
 % =========================================================================
@@ -107,15 +108,18 @@
 % =========================================================================
 % v_device_status (view)
 % =========================================================================
-\filldraw[box, draw=muted, dash pattern=on 4pt off 2pt, fill=canvas] (0.60,6.60) rectangle (4.20,11.30);
-\node[anchor=west, font=\sffamily\bfseries\footnotesize, text=muted] at (0.72,11.05)
+\filldraw[box, draw=muted, dash pattern=on 4pt off 2pt, fill=canvas] (0.60,6.30) rectangle (4.20,11.10);
+\node[anchor=west, font=\sffamily\bfseries\footnotesize, text=muted] at (0.72,10.88)
   {v\_device\_status \ (view)};
-\node[anchor=west, font=\sffamily\footnotesize, text=muted] at (0.72,10.72)
+\node[anchor=west, font=\sffamily\footnotesize, text=muted] at (0.72,10.58)
   {1 row per device};
-\foreach \r [count=\i from 1] in {device\_id, device\_code, name, location, sensor\_full\_cm,
-   sensor\_empty\_cm, low\_feed\_threshold\_pct, is\_online, last\_seen\_at, distance\_cm,
-   feed\_level\_pct, state, measured\_at, is\_empty, is\_low}{%
-  \node[row, text=muted] at (0.74,10.42-0.24*\i) {\r};}
+\node[anchor=north west, text=muted, font=\sffamily\scriptsize, text width=3.30cm,
+      align=left] at (0.72,10.34)
+  {device\_id, device\_code, name, location, sensor\_full\_cm, sensor\_empty\_cm,
+   low\_feed\_threshold\_pct, ph\_min, ph\_max, turbidity\_max\_ntu, is\_online,
+   last\_seen\_at, distance\_cm, feed\_level\_pct, state, measured\_at, ph, ph\_mv,
+   turbidity\_ntu, turbidity\_mv, is\_empty, is\_low, is\_ph\_low, is\_ph\_high,
+   is\_turbidity\_high};
 
 % =========================================================================
 % relationships from devices (1 : N, ON DELETE CASCADE)
@@ -180,8 +184,8 @@
 % =========================================================================
 % devices 1 : 1 v_device_status
 % =========================================================================
-\draw[reld] (2.40,11.90) -- (2.40,11.30);
-\node[anchor=east, font=\sffamily\footnotesize, text=muted] at (2.30,11.60) {1:1};
+\draw[reld] (2.40,11.55) -- (2.40,11.10);
+\node[anchor=east, font=\sffamily\footnotesize, text=muted] at (2.30,11.32) {1:1};
 
 % =========================================================================
 % Index list (footnote box)

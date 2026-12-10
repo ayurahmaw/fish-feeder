@@ -10,7 +10,7 @@ import streamlit as st
 import data
 import ui
 from actions import client_command, confirm_feed, notify_command, notify_failure
-from i18n import state_label, status_label, t
+from i18n import alert_label, state_label, status_label, t
 
 device = st.session_state["device"]
 
@@ -33,6 +33,28 @@ def render() -> None:
         st.error(t("welcome_empty"), icon=":material/error:")
     elif status["is_low"]:
         st.warning(t("welcome_low"), icon=":material/warning:")
+
+    ph = status.get("ph")
+    turbidity = status.get("turbidity_ntu")
+    ph_min = status.get("ph_min") or 0
+    ph_max = status.get("ph_max") or 14
+    ntu_max = status.get("turbidity_max_ntu") or 0
+
+    if status.get("is_ph_low"):
+        st.warning(
+            t("ph_low_banner", value=ui.fmt_ph(ph), min=ui.fmt_ph(ph_min)),
+            icon=":material/science:",
+        )
+    elif status.get("is_ph_high"):
+        st.warning(
+            t("ph_high_banner", value=ui.fmt_ph(ph), max=ui.fmt_ph(ph_max)),
+            icon=":material/science:",
+        )
+    if status.get("is_turbidity_high"):
+        st.warning(
+            t("turbidity_banner", value=ui.fmt_ntu(turbidity), max=ui.fmt_ntu(ntu_max)),
+            icon=":material/water:",
+        )
 
     rows = data.telemetry(
         device["id"], data.sql_stamp(data.sql_now() - timedelta(days=7))
@@ -91,6 +113,38 @@ def render() -> None:
                 t("latest_telemetry"),
                 key="metric_last_seen",
             )
+
+    with st.container(border=True, key="card_water"):
+        st.caption(t("water_quality"))
+        ph_col, ntu_col = st.columns(2)
+        with ph_col:
+            st.metric(t("ph"), ui.fmt_ph(ph), icon=":material/science:")
+            if ph is None:
+                st.caption(t("sensor_no_data"))
+            else:
+                st.caption(
+                    t("ph_range", min=ui.fmt_ph(ph_min), max=ui.fmt_ph(ph_max))
+                )
+            if status.get("is_ph_low"):
+                ui.badge(alert_label("ph_low"), "warning")
+            elif status.get("is_ph_high"):
+                ui.badge(alert_label("ph_high"), "warning")
+            else:
+                ui.badge(t("ph_normal"), "healthy")
+        with ntu_col:
+            st.metric(
+                t("turbidity"),
+                f"{ui.fmt_ntu(turbidity)} NTU" if turbidity is not None else "—",
+                icon=":material/water:",
+            )
+            if turbidity is None:
+                st.caption(t("sensor_no_data"))
+            else:
+                st.caption(t("ntu_max", max=ui.fmt_ntu(ntu_max)))
+            if status.get("is_turbidity_high"):
+                ui.badge(alert_label("turbidity_high"), "warning")
+            else:
+                ui.badge(t("water_clear"), "healthy")
 
     schedule_col, activity_col = st.columns(2)
     with schedule_col:

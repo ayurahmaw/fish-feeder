@@ -62,7 +62,7 @@
 // Sensor kualitas air memakai ADC1: ADC2 tidak bisa dipakai saat WiFi aktif.
 // Keduanya input-only, jadi hanya untuk AOUT sensor.
 #define PIN_PH_ADC 34
-#define PIN_TURBIDITY_ADC 35  // reserved, belum diimplementasikan
+#define PIN_TURBIDITY_ADC 35
 
 // ===========================================================================
 // Servo gate (SG90)
@@ -105,6 +105,33 @@
 #define PH_CAL_MV_A 1888.0f
 #define PH_CAL_PH_B 4.00f
 #define PH_CAL_MV_B 2320.0f
+
+// ===========================================================================
+// Turbidity (modul analog 5 V, keluaran 0-4.5 V) — pembagi 10k/20k ke GPIO35
+// ===========================================================================
+// Satu sampel ADC per tick; median 5 x 3 detik = 15 detik perataan.
+#define TURB_INTERVAL_MS 3000UL
+#define TURB_SAMPLES 5
+
+// Pembagi tegangan di jalur AOUT: R1 seri dari sensor, R2 ke GND.
+// Vpin = Vs x R2/(R1+R2) = Vs x 2/3, jadi 4.5 V menjadi 3.0 V.
+#define TURB_DIVIDER_R1 10000
+#define TURB_DIVIDER_R2 20000
+
+// Di luar rentang tegangan pin (mV) dianggap sensor tidak terpasang.
+#define TURB_ADC_MIN_MV 150
+#define TURB_ADC_MAX_MV 3100
+#define TURB_VALID_MIN_NTU 0.0f
+#define TURB_VALID_MAX_NTU 3000.0f
+
+// Kalibrasi dua titik: NTU = NTU_A + (mV - MV_A) * (NTU_B - NTU_A)/(MV_B - MV_A).
+// Titik A = air jernih (datasheet: keluaran 4.1 +/- 0.3 V).
+// Titik B masih PLACEHOLDER contoh — ganti dengan hasil pengujian sampel keruh,
+// lalu selaraskan facts.tex + FACTS.md.
+#define TURB_CAL_NTU_A 0.0f
+#define TURB_CAL_MV_A 4100.0f
+#define TURB_CAL_NTU_B 100.0f
+#define TURB_CAL_MV_B 3300.0f
 
 // ===========================================================================
 // Timing (no delay() in loop(); everything is millis()-driven)

@@ -34,6 +34,21 @@ const T = {
 
 let feedLevel = 80;   // % remaining, sim value
 let cmdCounter = 0;
+const startedAt = Date.now();
+
+// Water-quality readings drift slowly so charts/alert rules can be exercised
+// without hardware. Same fields and units the ESP32 publishes.
+function waterReadings() {
+  const t = (Date.now() - startedAt) / 1000;
+  const ph = +(7.05 + 0.35 * Math.sin(t / 90)).toFixed(2);
+  const turbidityNtu = +(12 + 8 * Math.sin(t / 60)).toFixed(1);
+  return {
+    ph,
+    ph_mv: Math.round(1888 + (7.05 - ph) * 151),
+    turbidity_ntu: turbidityNtu,
+    turbidity_mv: Math.round(4100 - turbidityNtu * 8),
+  };
+}
 
 const client = mqtt.connect(CFG.broker, {
   clientId: CFG.deviceId,
@@ -63,6 +78,7 @@ client.on('connect', () => {
       device: CFG.deviceId,
       state: 'idle',
       feed_level_pct: feedLevel,
+      ...waterReadings(),
       ts: new Date().toISOString(),
     };
     client.publish(T.telemetry, JSON.stringify(msg));

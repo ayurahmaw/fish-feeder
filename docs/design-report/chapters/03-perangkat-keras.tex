@@ -3,17 +3,19 @@
 
 \section{Gambaran Blok Perangkat Keras}
 
-Node perangkat terdiri atas satu papan pengendali dan empat modul: sensor
+Node perangkat terdiri atas satu papan pengendali dan enam modul: sensor
 ultrasonik sebagai pengukur jarak, motor servo sebagai penggerak gate pakan, modul
-RTC sebagai penjaga waktu, dan LCD karakter sebagai penampil lokal.
+RTC sebagai penjaga waktu, LCD karakter sebagai penampil lokal, probe pH, dan
+sensor turbidity sebagai pemantau kualitas air.
 \figref{fig:hw-block-diagram} menunjukkan hubungan antar blok beserta jenis
 antarmukanya. Semua modul berbagi ground yang sama; yang berbeda adalah jalur
 antarmukanya: sensor memakai dua GPIO diskret, servo memakai satu kanal PWM,
-sedangkan RTC dan LCD berbagi satu bus I\textsuperscript{2}C.
+RTC dan LCD berbagi satu bus I\textsuperscript{2}C, sedangkan kedua sensor
+kualitas air memakai ADC1.
 
 \figuretikz[\linewidth]{hw-block-diagram}{Blok perangkat keras node: papan \BoardName{} dengan
-sensor ultrasonik, motor servo, modul RTC, dan LCD karakter beserta jenis
-antarmukanya.}{fig:hw-block-diagram}
+sensor ultrasonik, motor servo, modul RTC, LCD karakter, probe pH, dan sensor
+turbidity beserta jenis antarmukanya.}{fig:hw-block-diagram}
 
 Setiap modul diperiksa keberadaannya saat \code{setup()} dan setiap fungsi
 perangkat keras mengembalikan nilai yang dapat diperiksa pemanggilnya, sehingga
@@ -44,10 +46,18 @@ Modul RTC DS3231 & 3.3 V & I\textsuperscript{2}C \AddrRtc & Butuh sel koin CR203
 agar waktu bertahan saat daya putus. \\
 LCD1602 + backpack PCF8574 & 3.3 V & I\textsuperscript{2}C \AddrLcd{} atau
 \AddrLcdAlt & Alamat bergantung jumper backpack; dipindai otomatis. \\
+Modul pH DFRobot Gravity V2 & 5 V & AOUT analog (ADC1) & Keluaran modul 0--3.0 V,
+masuk langsung ke GPIO \PinPh{} tanpa pembagi; butuh bypass 100 nF. \\
+Sensor turbidity analog 5 V & 5 V & AOUT analog (ADC1) & Keluaran 0--4.5 V;
+wajib pembagi tegangan sebelum masuk GPIO \PinTurbidity. \\
+Resistor pembagi turbidity & -- & 10 k$\Omega$ dan 20 k$\Omega$ & Menurunkan
+keluaran 4.5 V menjadi 3.0 V pada pin ADC. \\
 Resistor pembagi & -- & 1 k$\Omega$ dan 2 k$\Omega$ & Menurunkan \code{ECHO} 5 V
 menjadi sekitar 3.3 V. \\
-Kapasitor elektrolit & 5 V & 470--1000 µF & Melintang VCC dan GND servo sebagai
-penahan lonjakan arus. \\
+Kapasitor elektrolit & 5 V & 470--1000 µF & Melintang VCC dan GND rel servo
+sebagai penahan lonjakan arus (bulk); bukan pengganti bypass 100 nF. \\
+Kapasitor keramik & 5 V & 100 nF, dua buah & Bypass di VCC--GND tiap modul analog
+(J3 pH dan J4 turbidity), dipasang sedekat mungkin dengan modulnya. \\
 Sel koin CR2032 & 3 V & Soket DS3231 & Tanpa sel, jam kembali tidak valid setiap
 kali daya putus. \\
 \bottomrule
@@ -58,13 +68,16 @@ kali daya putus. \\
 
 \section{Skema Rangkaian}
 
-\figref{fig:hw-schematic} menggambarkan sambungan listrik yang harus dibuat. Tiga
-hal perlu ditekankan karena ketiganya adalah sumber kegagalan yang paling sering
-muncul pada prototipe: pembagi tegangan pada \code{ECHO}, sumber daya servo, dan
-ground bersama.
+\figref{fig:hw-schematic} menggambarkan sambungan listrik yang harus dibuat. Lima
+hal perlu ditekankan karena kelimanya adalah sumber kegagalan yang paling sering
+muncul pada prototipe: pembagi tegangan pada \code{ECHO}, pembagi tegangan pada
+turbidity, sumber daya servo, ground bersama, dan pembagian peran kapasitor (bulk
+470--1000 µF pada rel servo versus bypass 100 nF di tiap modul analog).
 
-\figuretikz[\linewidth]{hw-schematic}{Skema rangkaian: pembagi tegangan pada jalur \code{ECHO},
-bus I\textsuperscript{2}C untuk DS3231 dan LCD, serta jalur daya servo.}{fig:hw-schematic}
+\figuretikz[\linewidth]{hw-schematic}{Skema rangkaian: pembagi tegangan pada jalur \code{ECHO} dan
+pada keluaran turbidity, sambungan probe pH ke ADC1, bus I\textsuperscript{2}C untuk DS3231
+dan LCD, jalur daya servo dengan kapasitor bulk 470--1000 µF, serta bypass 100 nF di tiap
+modul analog.}{fig:hw-schematic}
 
 \subsection{Pembagi Tegangan pada ECHO}
 
@@ -83,6 +96,34 @@ beberapa lama pemakaian.
 melainkan bagian dari rangkaian.
 \end{warnbox}
 
+\subsection{Probe pH}
+
+Modul pH DFRobot Gravity V2 bekerja pada 5 V, tetapi keluarannya sudah dibatasi
+0--3.0 V sehingga dapat masuk langsung ke GPIO \PinPh{} tanpa pembagi. Kedua pin
+ADC yang dipakai berada di ADC1, karena ADC2 tidak dapat dipakai saat WiFi aktif.
+Satu kapasitor bypass 100 nF dipasang melintang VCC dan GND modul, sedekat mungkin
+dengan modulnya: tanpa itu lonjakan arus servo ikut terlihat sebagai derau pada
+pembacaan pH.
+
+\subsection{Pembagi Tegangan pada Turbidity}
+
+Modul turbidity analog bekerja pada 5 V dan mengeluarkan tegangan hingga 4.5 V.
+GPIO \PinTurbidity{} hanya menerima 3.3 V, jadi jalur \code{AOUT} wajib melewati
+pembagi: resistor \code{TURB_DIVIDER_R1} = \TurbDividerSer{} $\Omega$ seri dari
+\code{AOUT}, lalu resistor \code{TURB_DIVIDER_R2} = \TurbDividerGnd{} $\Omega$ ke
+ground, dan titik sambung masuk ke \PinTurbidity. Dengan rasio itu tegangan pin
+adalah $V_{pin} = V_s \times R_2/(R_1+R_2) = V_s / \TurbScale$, sehingga 4.5 V
+turun menjadi 3.0 V. Firmware mengembalikan nilai ke sisi sensor dengan mengalikan
+\TurbScale{} sebelum menerapkan kalibrasi. Modul ini juga memerlukan kapasitor
+bypass 100 nF melintang VCC dan GND, sedekat mungkin dengan modul, dengan alasan
+yang sama seperti probe pH: lonjakan arus servo tidak boleh masuk ke jalur AOUT.
+
+\begin{warnbox}
+Pembagi turbidity dihitung untuk keluaran maksimum 4.5 V. Bila modul yang dipakai
+menghasilkan tegangan lebih tinggi, nilai resistor harus dihitung ulang; memberi
+4.5 V langsung ke pin ADC akan merusak pin.
+\end{warnbox}
+
 \subsection{Daya Servo}
 
 SG90 menarik arus kecil saat diam, tetapi arus stall-nya sekitar 700 mA pada 5 V dan
@@ -91,7 +132,10 @@ daya dari jalur 5 V papan yang juga memberi daya ESP32 lewat USB, lonjakan terse
 menurunkan tegangan suplai sesaat dan papan dapat melakukan brownout reset. Gejalanya
 khas: papan restart setiap kali servo bergerak dan log serial mengulang urutan
 inisialisasi. Mitigasinya adalah suplai 5 V terpisah dengan ground disatukan, serta
-kapasitor elektrolit 470--1000 µF melintang VCC dan GND servo. Menghubungkan VCC
+kapasitor elektrolit 470--1000 µF melintang VCC dan GND rel servo. Kapasitor
+elektrolit itu adalah \emph{bulk} pada rel daya, bukan \emph{bypass}: ia menahan
+lonjakan arus servo, sedangkan bypass 100 nF tetap dipasang di VCC--GND tiap modul
+analog (J3 dan J4) dan tidak dapat digantikan oleh kapasitor bulk. Menghubungkan VCC
 servo ke pin 3.3 V bukan mitigasi, melainkan kesalahan yang lebih parah.
 
 \subsection{Bus I\textsuperscript{2}C}
@@ -135,10 +179,18 @@ Open-drain; DS3231 dan LCD. \\
 \code{PIN_PH_ADC} & \PinPh & AOUT probe pH V2 & masuk & 3.3 V & ADC1;
 keluaran modul 0--3.0 V sehingga tanpa pembagi. \\
 \code{PIN_TURBIDITY_ADC} & \PinTurbidity & AOUT turbidity & masuk & 5 V dibagi &
-Reserved; wajib pembagi ke $\le$3.3 V. \\
+ADC1; wajib melalui pembagi \TurbDividerSer{} $\Omega$ / \TurbDividerGnd{}
+$\Omega$ sehingga 4.5 V menjadi 3.0 V. \\
 \bottomrule
 \end{tabular}
 \end{table}
+
+Kedua sensor kualitas air memakai ADC1 pada pin masukan saja (34 dan 35), sehingga
+tidak ada konflik dengan aktuator. Pembacaan dilakukan bergantian setiap
+\PhIntervalMs{} ms untuk pH dan \TurbIntervalMs{} ms untuk turbidity; satu sampel
+ditambahkan per tick lalu nilai median lima sampel dipakai, sehingga pergantian
+kanal ADC tidak mengganggu perataan. Tegangan di luar jendela valid masing-masing
+sensor dianggap sebagai sensor terlepas, bukan sebagai nilai nol.
 
 \src{firmware/esp32_feeder/config.h}
 

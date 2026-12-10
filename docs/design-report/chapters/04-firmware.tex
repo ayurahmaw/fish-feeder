@@ -33,7 +33,7 @@ dikirim sebagai penanda perangkat hidup; saat WiFi baru tersambung, permintaan
 sinkronisasi waktu dimulai.
 
 \figuretikz[\linewidth]{fw-flow-overview}{Alur lengkap firmware: \code{setup()} sekali
-saat boot, lalu \code{loop()} satu thread dengan delapan pemanggilan berurutan pada
+saat boot, lalu \code{loop()} satu thread dengan pemanggilan berurutan pada
 setiap iterasi. Kotak bernomor dapat memuat lebih dari satu pemanggilan berurutan;
 rincian tiap fungsi ada di \tabref{tab:04-tick}.}{fig:fw-flow-overview}
 
@@ -43,7 +43,7 @@ belum waktunya.
 
 \begin{table}[H]
 \centering
-\caption{Tujuh tick kooperatif di dalam \code{loop()} beserta fungsinya.}
+\caption{Tick kooperatif di dalam \code{loop()} beserta fungsinya.}
 \label{tab:04-tick}
 \small
 \begin{tabular}{@{}p{3.1cm}p{2.4cm}p{9.1cm}@{}}
@@ -63,6 +63,8 @@ saat fase tidak idle. \\
 pakan. \\
 \code{phTick} & \PhIntervalMs{} ms & Membaca ADC probe pH, menghitung median lima
 sampel, lalu mengonversinya dengan kalibrasi dua titik. \\
+\code{turbTick} & \TurbIntervalMs{} ms & Membaca ADC sensor turbidity di balik
+pembagi, menghitung median lima sampel, lalu mengonversinya ke NTU. \\
 \code{scheduleTick} & satu detik & Memeriksa jadwal lokal terhadap jam RTC dan
 mengeksekusi paling banyak satu jadwal. \\
 \code{telemetryTick} & \TelemetryMs{} ms & Mempublikasikan telemetri berkala. \\
@@ -80,6 +82,23 @@ Setiap sampel dikonversi ke milivolt terkalibrasi, disaring dengan median lima s
 \PhCalPhA{} pada \PhCalMvA{} mV dan \PhCalPhB{} pada \PhCalMvB{} mV. Bacaan di luar
 100--3200 mV dianggap probe lepas dan tidak dipublikasikan. Tidak ada pengukuran suhu
 maupun kompensasi suhu pada iterasi ini.
+
+Sensor turbidity dibaca pada GPIO \PinTurbidity{}, juga melalui ADC1. Karena
+keluaran modul mencapai 4.5 V, jalur masuk lebih dahulu melewati pembagi
+\TurbDividerSer{} $\Omega$ / \TurbDividerGnd{} $\Omega$; firmware mengalikan tegangan
+pin dengan \TurbScale{} untuk mengembalikannya ke sisi sensor. Satu sampel diambil
+setiap \TurbIntervalMs{} ms, nilai median lima sampel dipakai, lalu dipetakan linear
+antara dua titik kalibrasi: \TurbCalNtuA{} NTU pada \TurbCalMvA{} mV (air jernih)
+dan \TurbCalNtuB{} NTU pada \TurbCalMvB{} mV (sampel referensi). Semakin keruh air,
+semakin rendah tegangannya, sehingga kemiringan garis bernilai negatif. Tegangan pin
+di luar \TurbAdcMinMv--\TurbAdcMaxMv{} mV dianggap modul terlepas dan field
+\code{turbidity_ntu}/\code{turbidity_mv} tidak dipublikasikan; hasil NTU dibatasi
+\TurbValidMin--\TurbValidMax. Titik B masih berupa nilai contoh sampai pengujian
+sampel referensi dilakukan.
+
+LCD sengaja tidak menampilkan nilai pH maupun turbidity: dua baris 16 karakter sudah
+dipakai untuk jam, sisa pakan, dan peringatan, sedangkan nilai kualitas air
+ditampilkan di dashboard (\chapref{ch:05-website}).
 
 \section{Mesin Keadaan Gate Pakan}
 
@@ -248,6 +267,10 @@ sudah dijalankan untuk hari itu. \\
 Modul RTC & \code{set_rtc} tetap berhasil dengan jam internal di RAM, tetapi jam
 hilang saat reboot; jadwal baru berjalan setelah \code{set_rtc} atau sinkronisasi
 NTP. \\
+Probe pH & Field \code{ph} dan \code{ph_mv} hilang dari telemetri karena tegangan di
+luar 100--3200 mV; fungsi lain berjalan biasa. \\
+Sensor turbidity & Field \code{turbidity_ntu} dan \code{turbidity_mv} hilang karena
+tegangan pin di luar \TurbAdcMinMv--\TurbAdcMaxMv{} mV; fungsi lain berjalan biasa. \\
 LCD karakter & Tidak ada tampilan lokal; seluruh fungsi lain berjalan biasa. \\
 \bottomrule
 \end{tabular}

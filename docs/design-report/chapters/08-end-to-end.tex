@@ -57,9 +57,11 @@ basis data yang ditimbulkannya. Tabel ini adalah ringkasan dari empat handler pa
 \textbf{Pesan} & \textbf{Aksi basis data} & \textbf{Tabel} & \textbf{Pemicu
 lanjutan} \\
 \midrule
-\code{telemetry} & Sisip satu baris telemetri, perbarui waktu terakhir terlihat,
-tutup notifikasi offline, evaluasi ambang pakan. & \code{telemetry}, \code{devices},
-\code{notifications} & Notifikasi pakan menipis atau habis. \\
+\code{telemetry} & Sisip satu baris telemetri (jarak, persentase, pH, dan
+kekeruhan), perbarui waktu terakhir terlihat, tutup notifikasi offline, evaluasi
+ambang pakan dan ambang kualitas air. & \code{telemetry}, \code{devices},
+\code{notifications} & Notifikasi pakan menipis/habis, pH di luar rentang, atau air
+terlalu keruh. \\
 \code{status} online & Tandai perangkat online, tutup notifikasi offline. & \code{devices},
 \code{notifications} & -- \\
 \code{status} offline & Tandai perangkat offline, buat notifikasi offline bila
@@ -135,6 +137,18 @@ FR-08 & Riwayat pemberian pakan per periode dengan level sebelum dan sesudah &
 \chapref{ch:05-website}, \figref{fig:fw-seq-scheduled-feed} &
 \file{history.py}, \file{db.py}
 (\code{list_feeding_logs}) \\
+FR-09 & Pemantauan pH: nilai terakhir di Status, grafik riwayat di Live, dan
+penyimpanan tiap sampel & \chapref{ch:05-website}, \tabref{tab:05-halaman} &
+\file{status.py}, \file{live.py}, \file{handlers.py},
+\file{db.py} (\code{telemetry_series}) \\
+FR-10 & Pemantauan kekeruhan dalam NTU dengan tampilan dan riwayat yang sama &
+\chapref{ch:05-website}, \tabref{tab:05-halaman} & \file{status.py},
+\file{live.py}, \file{handlers.py}, \file{ui.py}
+(\code{water_charts}) \\
+FR-11 & Notifikasi pH di luar rentang dan kekeruhan melebihi ambang, beserta
+pengaturan ambangnya di dashboard & \chapref{ch:05-website},
+\figref{fig:web-seq-telemetry-alert} & \file{handlers.py}
+(\code{evaluate_water_alerts}), \file{control.py}, \file{alerts.py} \\
 NFR-01 & Rantai perangkat ke MQTT ke basis data ke web berjalan tanpa kehilangan
 pesan, dengan penyambungan ulang otomatis & \chapref{ch:02-arsitektur},
 \figref{fig:e2e-topology} & \file{mqtt.py}, \file{handlers.py},
@@ -154,6 +168,9 @@ jaringan lokal & \chapref{ch:02-arsitektur}, \chapref{ch:09-catatan-asumsi} &
 NFR-06 & Batasan skala: sistem divalidasi untuk satu perangkat &
 \chapref{ch:01-pendahuluan}, \tabref{tab:07-kamus} & \file{schema.sql}
 (seed \code{feeder01}), \file{config.h} \\
+NFR-07 & Akurasi konversi sensor kualitas air terhadap titik kalibrasi &
+\chapref{ch:04-firmware} & \file{hw.cpp} (\code{phFromMv}, \code{ntuFromMv}),
+\file{config.h} \\
 \end{longtable}
 }
 

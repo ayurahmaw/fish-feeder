@@ -27,6 +27,9 @@ CREATE TABLE IF NOT EXISTS devices (
   sensor_empty_cm        REAL    NOT NULL DEFAULT 17.00,  -- jarak sensor saat hopper KOSONG (kalibrasi)
   low_feed_threshold_pct INTEGER NOT NULL DEFAULT 20
                                  CHECK (low_feed_threshold_pct BETWEEN 0 AND 100),
+  ph_min                 REAL    NOT NULL DEFAULT 6.5,   -- ambang bawah pH untuk alert
+  ph_max                 REAL    NOT NULL DEFAULT 8.0,   -- ambang atas pH untuk alert
+  turbidity_max_ntu      REAL    NOT NULL DEFAULT 50.0,  -- ambang kekeruhan (NTU)
   is_online              INTEGER NOT NULL DEFAULT 0 CHECK (is_online IN (0, 1)),
   last_seen_at           TEXT,
   created_at             TEXT    NOT NULL DEFAULT (strftime('%Y-%m-%d %H:%M:%f', 'now')),
@@ -46,6 +49,10 @@ CREATE TABLE IF NOT EXISTS telemetry (
   distance_cm    REAL,   -- RAW jarak ultrasonik (NULL jika device hanya kirim persen)
   feed_level_pct REAL,   -- persen sisa pakan (hasil konversi / dari device)
   state          TEXT,   -- idle / feeding / error
+  ph             REAL,   -- pH terkalibrasi dari probe (NULL bila invalid)
+  ph_mv          REAL,   -- tegangan median probe pH (mV)
+  turbidity_ntu  REAL,   -- kekeruhan terkalibrasi (NTU)
+  turbidity_mv   REAL,   -- tegangan sisi sensor turbidity (mV, sudah lepas pembagi)
   recorded_at    TEXT    NOT NULL DEFAULT (strftime('%Y-%m-%d %H:%M:%f', 'now'))
 );
 
@@ -125,7 +132,8 @@ CREATE TABLE IF NOT EXISTS notifications (
   id             INTEGER PRIMARY KEY AUTOINCREMENT,
   device_id      INTEGER NOT NULL REFERENCES devices (id) ON DELETE CASCADE,
   type           TEXT    NOT NULL
-                 CHECK (type IN ('feed_low', 'feed_empty', 'feed_failed', 'device_offline')),
+                 CHECK (type IN ('feed_low', 'feed_empty', 'feed_failed', 'device_offline',
+                                 'ph_low', 'ph_high', 'turbidity_high')),
   severity       TEXT    NOT NULL DEFAULT 'warning'
                  CHECK (severity IN ('info', 'warning', 'critical')),
   title          TEXT,
@@ -149,6 +157,10 @@ WITH latest AS (
          t.distance_cm,
          t.feed_level_pct,
          t.state,
+         t.ph,
+         t.ph_mv,
+         t.turbidity_ntu,
+         t.turbidity_mv,
          t.recorded_at,
          ROW_NUMBER() OVER (
            PARTITION BY t.device_id ORDER BY t.recorded_at DESC, t.id DESC
@@ -163,11 +175,18 @@ SELECT
   d.sensor_full_cm,
   d.sensor_empty_cm,
   d.low_feed_threshold_pct,
+  d.ph_min,
+  d.ph_max,
+  d.turbidity_max_ntu,
   d.is_online,
   d.last_seen_at,
   l.distance_cm,
   l.feed_level_pct,
   l.state,
+  l.ph,
+  l.ph_mv,
+  l.turbidity_ntu,
+  l.turbidity_mv,
   l.recorded_at              AS measured_at,
   CASE
     WHEN l.feed_level_pct IS NULL THEN NULL
@@ -179,7 +198,22 @@ SELECT
     WHEN l.feed_level_pct <= 0    THEN 0
     WHEN l.feed_level_pct <= d.low_feed_threshold_pct THEN 1
     ELSE 0
-  END                        AS is_low
+  END                        AS is_low,
+  CASE
+    WHEN l.ph IS NULL THEN 0
+    WHEN l.ph < d.ph_min THEN 1
+    ELSE 0
+  END                        AS is_ph_low,
+  CASE
+    WHEN l.ph IS NULL THEN 0
+    WHEN l.ph > d.ph_max THEN 1
+    ELSE 0
+  END                        AS is_ph_high,
+  CASE
+    WHEN l.turbidity_ntu IS NULL THEN 0
+    WHEN l.turbidity_ntu > d.turbidity_max_ntu THEN 1
+    ELSE 0
+  END                        AS is_turbidity_high
 FROM devices d
 LEFT JOIN latest l ON l.device_id = d.id AND l.rn = 1;
 

@@ -36,6 +36,16 @@ struct PhReading {
 PhReading readPh();
 void resetPhFilter();
 
+struct TurbidityReading {
+  bool valid;  // false bila sensor tidak terpasang atau tegangan di luar rentang
+  float ntu;   // < 0 saat invalid
+  float mv;    // tegangan sisi sensor (mV, sudah dikembalikan dari pembagi)
+};
+
+// Satu sampel ADC ditambahkan per pemanggilan (pola sama dengan readPh).
+TurbidityReading readTurbidity();
+void resetTurbidityFilter();
+
 bool clockValid();
 void clockNow(int &y, int &mo, int &d, int &h, int &mi, int &s);
 // Returns true when the DS3231 was written, false when only the RAM clock was.

@@ -71,6 +71,27 @@
 \newcommand{\PhCalPhB}{4.00}
 \newcommand{\PhCalMvB}{2320.0}
 
+% --- Turbidity (config.h, titik B masih placeholder) ----------------------
+\newcommand{\TurbIntervalMs}{3000}
+\newcommand{\TurbSamples}{5}
+\newcommand{\TurbDividerSer}{10000}
+\newcommand{\TurbDividerGnd}{20000}
+\newcommand{\TurbAdcMinMv}{150}
+\newcommand{\TurbAdcMaxMv}{3100}
+\newcommand{\TurbCalNtuA}{0.0}
+\newcommand{\TurbCalMvA}{4100.0}
+\newcommand{\TurbCalNtuB}{100.0}
+\newcommand{\TurbCalMvB}{3300.0}
+\newcommand{\TurbValidMin}{0}
+\newcommand{\TurbValidMax}{3000}
+% Rasio (R1+R2)/R2: tegangan pin dikali nilai ini untuk kembali ke sisi sensor.
+\newcommand{\TurbScale}{1.5}
+
+% --- Ambang kualitas air (database/schema.sql) ----------------------------
+\newcommand{\PhMinDefault}{6.5}
+\newcommand{\PhMaxDefault}{8.0}
+\newcommand{\TurbidityMaxNtu}{50}
+
 % --- Servo (config.h) -----------------------------------------------------
 \newcommand{\ServoMinUs}{500}
 \newcommand{\ServoMaxUs}{2400}
@@ -83,7 +104,7 @@
 \newcommand{\CmdQueue}{4}
 \newcommand{\NvsNamespace}{feeder}
 \newcommand{\DefaultThreshold}{20}
-\newcommand{\ReserveTelemetry}{320}
+\newcommand{\ReserveTelemetry}{448}
 \newcommand{\ReserveState}{256}
 \newcommand{\ReserveAck}{512}
 

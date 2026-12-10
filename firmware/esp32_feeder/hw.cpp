@@ -42,6 +42,11 @@ float phHistory[PH_SAMPLES];
 int phStored = 0;
 int phNext = 0;
 
+// Riwayat tegangan turbidity di pin ADC (mV) untuk median berjalan.
+float turbHistory[TURB_SAMPLES];
+int turbStored = 0;
+int turbNext = 0;
+
 int64_t daysFromCivil(int y, unsigned m, unsigned d) {
   y -= m <= 2;
   const int64_t era = (y >= 0 ? y : y - 399) / 400;
@@ -113,6 +118,31 @@ float phFromMv(float mv) {
   return ph;
 }
 
+// Tegangan di pin ADC masih melewati pembagi; kembalikan ke sisi sensor.
+float turbiditySensorMv(float pinMv) {
+  const float ratio =
+      static_cast<float>(TURB_DIVIDER_R1 + TURB_DIVIDER_R2) / TURB_DIVIDER_R2;
+  return pinMv * ratio;
+}
+
+// Dua titik: makin keruh, makin rendah tegangan. Hasil di-clamp ke rentang
+// valid supaya air yang lebih jernih dari titik A tidak dilaporkan negatif.
+float ntuFromMv(float sensorMv) {
+  const float spanMv = TURB_CAL_MV_B - TURB_CAL_MV_A;
+  if (fabsf(spanMv) < 1.0f) {
+    return -1.0f;
+  }
+  float ntu = TURB_CAL_NTU_A +
+              (sensorMv - TURB_CAL_MV_A) * (TURB_CAL_NTU_B - TURB_CAL_NTU_A) / spanMv;
+  if (ntu < TURB_VALID_MIN_NTU) {
+    ntu = TURB_VALID_MIN_NTU;
+  }
+  if (ntu > TURB_VALID_MAX_NTU) {
+    ntu = TURB_VALID_MAX_NTU;
+  }
+  return ntu;
+}
+
 String pad16(const String &text) {
   String out = text.substring(0, 16);
   while (out.length() < 16) {
@@ -156,6 +186,10 @@ void begin() {
   pinMode(PIN_PH_ADC, INPUT);
   analogReadMilliVolts(PIN_PH_ADC);  // buang sampel pertama setelah set atenuasi
   Serial.printf("[ph] ADC siap di GPIO%d\n", PIN_PH_ADC);
+
+  pinMode(PIN_TURBIDITY_ADC, INPUT);
+  analogReadMilliVolts(PIN_TURBIDITY_ADC);
+  Serial.printf("[turb] ADC siap di GPIO%d\n", PIN_TURBIDITY_ADC);
 
   pinMode(PIN_TRIG, OUTPUT);
   pinMode(PIN_ECHO, INPUT);
@@ -306,6 +340,54 @@ PhReading readPh() {
 void resetPhFilter() {
   phStored = 0;
   phNext = 0;
+}
+
+TurbidityReading readTurbidity() {
+  TurbidityReading out;
+  out.valid = false;
+  out.ntu = -1.0f;
+  const float pinMv = static_cast<float>(analogReadMilliVolts(PIN_TURBIDITY_ADC));
+  out.mv = turbiditySensorMv(pinMv);
+
+  // Di luar rentang = modul tidak terpasang, kabel lepas, atau ADC jenuh.
+  if (pinMv < TURB_ADC_MIN_MV || pinMv > TURB_ADC_MAX_MV) {
+    return out;
+  }
+
+  turbHistory[turbNext] = pinMv;
+  turbNext = (turbNext + 1) % TURB_SAMPLES;
+  if (turbStored < TURB_SAMPLES) {
+    turbStored++;
+  }
+
+  // Median berjalan, pola sama dengan readPh().
+  float sorted[TURB_SAMPLES];
+  for (int i = 0; i < turbStored; i++) {
+    sorted[i] = turbHistory[i];
+  }
+  for (int i = 0; i < turbStored - 1; i++) {
+    int smallest = i;
+    for (int j = i + 1; j < turbStored; j++) {
+      if (sorted[j] < sorted[smallest]) {
+        smallest = j;
+      }
+    }
+    if (smallest != i) {
+      const float t = sorted[i];
+      sorted[i] = sorted[smallest];
+      sorted[smallest] = t;
+    }
+  }
+
+  out.mv = turbiditySensorMv(sorted[turbStored / 2]);
+  out.ntu = ntuFromMv(out.mv);
+  out.valid = out.ntu >= 0.0f;
+  return out;
+}
+
+void resetTurbidityFilter() {
+  turbStored = 0;
+  turbNext = 0;
 }
 
 bool clockValid() { return rtcReady || ramClockSet; }

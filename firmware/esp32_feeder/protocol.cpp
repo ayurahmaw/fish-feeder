@@ -164,30 +164,34 @@ void ack(const char *commandId, const char *result, const String &message) {
   Serial.printf("[ack] %s -> %s (%s)\n", commandId, result, message.c_str());
 }
 
-void publishTelemetry(const char *state, float distanceCm, int feedPct, bool phValid, float ph,
-                      float phMv) {
+void publishTelemetry(const Telemetry &t) {
   JsonDocument doc;
   doc["device"] = net::deviceId();
-  doc["state"] = state;
-  if (distanceCm >= 0) {
-    doc["distance_cm"] = roundf(distanceCm * 10.0f) / 10.0f;
+  doc["state"] = t.state;
+  if (t.distanceCm >= 0) {
+    doc["distance_cm"] = roundf(t.distanceCm * 10.0f) / 10.0f;
   }
-  if (feedPct >= 0) {
-    doc["feed_level_pct"] = feedPct;
+  if (t.feedPct >= 0) {
+    doc["feed_level_pct"] = t.feedPct;
   }
-  if (phValid && ph >= 0) {
-    doc["ph"] = roundf(ph * 100.0f) / 100.0f;
-    doc["ph_mv"] = (int)roundf(phMv);
+  if (t.phValid && t.ph >= 0) {
+    doc["ph"] = roundf(t.ph * 100.0f) / 100.0f;
+    doc["ph_mv"] = (int)roundf(t.phMv);
+  }
+  if (t.turbidityValid && t.turbidityNtu >= 0) {
+    doc["turbidity_ntu"] = roundf(t.turbidityNtu * 10.0f) / 10.0f;
+    doc["turbidity_mv"] = (int)roundf(t.turbidityMv);
   }
   if (hw::clockValid()) {
     doc["ts"] = hw::clockIso();
   }
-  publishJson("telemetry", doc, 320);
-  if (phValid && ph >= 0) {
-    Serial.printf("[telemetry] state=%s distance=%.1f pct=%d ph=%.2f\n", state, distanceCm,
-                  feedPct, ph);
+  publishJson("telemetry", doc, 448);
+  if (t.phValid && t.ph >= 0) {
+    Serial.printf("[telemetry] state=%s distance=%.1f pct=%d ph=%.2f\n", t.state,
+                  t.distanceCm, t.feedPct, t.ph);
   } else {
-    Serial.printf("[telemetry] state=%s distance=%.1f pct=%d ph=--\n", state, distanceCm, feedPct);
+    Serial.printf("[telemetry] state=%s distance=%.1f pct=%d ph=--\n", t.state,
+                  t.distanceCm, t.feedPct);
   }
 }
 

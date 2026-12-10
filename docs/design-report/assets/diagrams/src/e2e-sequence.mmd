@@ -24,9 +24,9 @@ sequenceDiagram
   rect rgb(246, 249, 248)
     Note over ESP,DB: (b) periodic telemetry and alert evaluation
     loop every 15000 ms
-      ESP->>B: publish telemetry distance_cm 10.0 feed_level_pct 50
+      ESP->>B: publish telemetry distance_cm 10.0 feed_level_pct 50 ph 7.02 turbidity_ntu 18.4
       B-->>W: telemetry feeder-64008c
-      W->>DB: handle_telemetry, INSERT telemetry
+      W->>DB: handle_telemetry, INSERT telemetry with water readings
       W->>DB: touch_device online true
       W->>DB: evaluate_feed_alerts on pct
       alt pct <= 0
@@ -35,6 +35,14 @@ sequenceDiagram
         DB-->>W: insert feed_low warning
       else pct above threshold
         DB-->>W: resolve feed_low and feed_empty
+      end
+      W->>DB: evaluate_water_alerts on pH and NTU
+      alt pH below ph_min or above ph_max
+        DB-->>W: insert ph_low or ph_high warning
+      else turbidity above turbidity_max_ntu
+        DB-->>W: insert turbidity_high warning
+      else both healthy
+        DB-->>W: resolve ph_low, ph_high, turbidity_high
       end
     end
     DASH->>DB: read status and series, cache TTL 2 s

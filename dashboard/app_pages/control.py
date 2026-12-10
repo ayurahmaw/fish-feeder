@@ -165,6 +165,58 @@ with row_two[1]:
             st.rerun()
 
 with st.container(border=True):
+    st.markdown("### :material/water:")
+    st.subheader(t("water_thresholds"))
+    st.caption(t("water_thresholds_sub"))
+    ph_min_col, ph_max_col, ntu_col = st.columns(3)
+    with ph_min_col:
+        water_ph_min = st.number_input(
+            t("ph_min"),
+            min_value=0.0,
+            max_value=14.0,
+            value=float(status.get("ph_min") or 6.5),
+            step=0.1,
+            format="%.1f",
+            key=f"water_ph_min_{device['id']}",
+        )
+    with ph_max_col:
+        water_ph_max = st.number_input(
+            t("ph_max"),
+            min_value=0.0,
+            max_value=14.0,
+            value=float(status.get("ph_max") or 8.0),
+            step=0.1,
+            format="%.1f",
+            key=f"water_ph_max_{device['id']}",
+        )
+    with ntu_col:
+        water_ntu_max = st.number_input(
+            t("ntu_max_label"),
+            min_value=0.0,
+            max_value=3000.0,
+            value=float(status.get("turbidity_max_ntu") or 50.0),
+            step=5.0,
+            format="%.1f",
+            key=f"water_ntu_max_{device['id']}",
+        )
+    if water_ph_min >= water_ph_max:
+        st.error(t("ph_range_invalid"))
+    elif st.button(
+        t("save_thresholds"),
+        icon=":material/save:",
+        key="save_water_thresholds",
+    ):
+        db.set_water_thresholds(
+            device["id"],
+            ph_min=float(water_ph_min),
+            ph_max=float(water_ph_max),
+            turbidity_max_ntu=float(water_ntu_max),
+        )
+        data.clear_reads()
+        ui.toast_after_rerun(t("water_thresholds_saved"))
+        st.rerun()
+
+with st.container(border=True):
     st.markdown("### :material/precision_manufacturing:")
     st.subheader(t("servo_test"))
     st.caption(t("servo_test_sub"))

@@ -30,12 +30,17 @@ float phValue = -1;
 float phMv = -1;
 bool phValid = false;
 
+float turbNtu = -1;
+float turbMv = -1;
+bool turbValid = false;
+
 // Kategori peringatan terakhir: 0 normal, 1 menipis, 2 habis.
 uint8_t feedWarnLevel = 0;
 bool feedWarnKnown = false;
 
 uint32_t lastSensorAt = 0;
 uint32_t lastPhAt = 0;
+uint32_t lastTurbAt = 0;
 uint32_t lastTelemetryAt = 0;
 uint32_t lastDisplayAt = 0;
 uint32_t lastSecondAt = 0;
@@ -169,6 +174,28 @@ void phTick() {
   measurePh();
 }
 
+void measureTurbidity() {
+  const hw::TurbidityReading r = hw::readTurbidity();
+  turbNtu = r.ntu;
+  turbMv = r.mv;
+  turbValid = r.valid;
+  if (r.valid) {
+    Serial.printf("[turb] %d mV -> %.1f NTU\n", (int)r.mv, r.ntu);
+  } else {
+    Serial.printf("[turb] tidak valid (%d mV) — cek VCC 5V/GND/AOUT + pembagi\n",
+                  (int)r.mv);
+  }
+}
+
+void turbTick() {
+  const uint32_t now = millis();
+  if (now - lastTurbAt < TURB_INTERVAL_MS) {
+    return;
+  }
+  lastTurbAt = now;
+  measureTurbidity();
+}
+
 const char *stateString() {
   if (phase != FEED_IDLE) {
     return "feeding";
@@ -181,7 +208,17 @@ const char *stateString() {
 
 void publishTelemetry() {
   lastTelemetryAt = millis();
-  proto::publishTelemetry(stateString(), distanceCm, feedPct, phValid, phValue, phMv);
+  proto::Telemetry frame;
+  frame.state = stateString();
+  frame.distanceCm = distanceCm;
+  frame.feedPct = feedPct;
+  frame.phValid = phValid;
+  frame.ph = phValue;
+  frame.phMv = phMv;
+  frame.turbidityValid = turbValid;
+  frame.turbidityNtu = turbNtu;
+  frame.turbidityMv = turbMv;
+  proto::publishTelemetry(frame);
 }
 
 void onMqttMessage(const char *topic, const uint8_t *payload, unsigned int len) {
@@ -372,6 +409,10 @@ String stateSnapshotJson() {
     doc["ph"] = roundf(phValue * 100.0f) / 100.0f;
     doc["ph_mv"] = (int)roundf(phMv);
   }
+  if (turbValid) {
+    doc["turbidity_ntu"] = roundf(turbNtu * 10.0f) / 10.0f;
+    doc["turbidity_mv"] = (int)roundf(turbMv);
+  }
   if (hw::clockValid()) {
     doc["rtc"] = hw::clockIso();
   }
@@ -523,6 +564,7 @@ void setup() {
 
   hw::begin();
   measurePh();
+  measureTurbidity();
   if (hw::clockValid()) {
     Serial.printf("[rtc] waktu boot dari RTC: %s\n", hw::clockIso().c_str());
   } else {
@@ -556,6 +598,7 @@ void loop() {
   feedTick();
   sensorTick();
   phTick();
+  turbTick();
   scheduleTick();
   telemetryTick();
   displayTick();

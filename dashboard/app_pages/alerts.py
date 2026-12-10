@@ -7,7 +7,7 @@ import streamlit as st
 import data
 import db
 import ui
-from i18n import t
+from i18n import alert_label, t
 
 device = st.session_state["device"]
 
@@ -67,7 +67,7 @@ with st.container(border=True):
                 with body_col:
                     with st.container(horizontal=True):
                         ui.badge(
-                            note["type"].replace("_", " "),
+                            alert_label(note["type"]),
                             ui.SEVERITY_TONE.get(note["severity"], "info"),
                         )
                         if not note["is_read"]:

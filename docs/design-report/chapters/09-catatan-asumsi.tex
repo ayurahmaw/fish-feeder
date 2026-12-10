@@ -1,10 +1,10 @@
 \chapter{Catatan Asumsi dan Temuan}
 \label{ch:09-catatan-asumsi}
 
-\section{Empat Temuan Sisa}
+\section{Lima Temuan Sisa}
 
-Bab ini mencatat empat hal yang ditemukan saat rancangan diturunkan dari kode yang
-benar-benar berjalan. Keempatnya bukan kegagalan yang menghentikan sistem: sistem
+Bab ini mencatat lima hal yang ditemukan saat rancangan diturunkan dari kode yang
+benar-benar berjalan. Kelimanya bukan kegagalan yang menghentikan sistem: sistem
 berjalan dan seluruh kebutuhan pada \chapref{ch:08-end-to-end} terpenuhi. Yang
 dicatat adalah ketidaksesuaian antara apa yang tampak pada skema atau dokumentasi
 dan apa yang sesungguhnya terjadi saat runtime.
@@ -82,6 +82,24 @@ sesi yang diam benar-benar ditutup dan LWT diterbitkan tepat waktu, lalu longgar
 ambang penanda sebagai lapis kedua. Bila broker tidak dapat diubah, tegaskan pada
 dokumentasi bahwa kolom status berarti ``data terakhir diterima kurang dari
 \OfflineS{} detik lalu'', bukan ``sesi MQTT masih terbuka''.
+
+\subsection{Kalibrasi Turbidity Masih Memakai Nilai Contoh}
+
+\textbf{Gejala.} Titik kalibrasi B pada firmware, yaitu
+\TurbCalNtuB{} NTU pada \TurbCalMvB{} mV, belum berasal dari pengukuran sampel
+referensi. Titik A memakai keluaran air jernih sesuai datasheet
+(\TurbCalNtuA{} NTU pada \TurbCalMvA{} mV), sedangkan titik B hanya nilai contoh
+sampai sheet pengujian turbidity diisi.
+
+\textbf{Dampak.} Nilai NTU absolut belum terverifikasi; yang dapat dipercaya baru
+arah dan besaran perubahannya. Ambang peringatan \TurbidityMaxNtu{} NTU juga belum
+mempunyai dasar pengukuran pada sistem ini, sehingga status ``air terlalu keruh''
+harus dibaca sebagai indikasi relatif, bukan kepastian kualitas air.
+
+\textbf{Rekomendasi.} Isi sheet Turbidity pada berkas data uji, ganti
+\code{TURB_CAL_NTU_B} dan \code{TURB_CAL_MV_B} di \file{config.h}, lalu selaraskan
+\file{preamble/facts.tex} dan \file{FACTS.md} agar \code{bin/verify-facts.sh} tetap
+lolos. Setelah itu verifikasi pada titik ketiga dan catat penyimpangannya.
 
 \section{Asumsi Lingkungan}
 

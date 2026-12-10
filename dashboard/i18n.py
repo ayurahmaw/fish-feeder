@@ -83,6 +83,16 @@ STATUS_LABELS = {
     "timeout": {"id": "Timeout", "en": "Timeout"},
 }
 
+ALERT_LABELS = {
+    "feed_low": {"id": "Pakan menipis", "en": "Feed low"},
+    "feed_empty": {"id": "Pakan habis", "en": "Feed empty"},
+    "feed_failed": {"id": "Pakan gagal", "en": "Feed failed"},
+    "device_offline": {"id": "Perangkat offline", "en": "Device offline"},
+    "ph_low": {"id": "pH rendah", "en": "pH low"},
+    "ph_high": {"id": "pH tinggi", "en": "pH high"},
+    "turbidity_high": {"id": "Air keruh", "en": "Turbid water"},
+}
+
 
 def state_label(value: str | None) -> str:
     return _pick(STATE_LABELS.get(value or "", {})) or (value or "—")
@@ -90,6 +100,10 @@ def state_label(value: str | None) -> str:
 
 def status_label(value: str | None) -> str:
     return _pick(STATUS_LABELS.get(value or "", {})) or (value or "—")
+
+
+def alert_label(value: str | None) -> str:
+    return _pick(ALERT_LABELS.get(value or "", {})) or (value or "—")
 
 
 STRINGS: dict[str, dict[str, str]] = {
@@ -222,6 +236,51 @@ STRINGS: dict[str, dict[str, str]] = {
     "telemetry_points": {
         "id": "{n} titik telemetry dalam {h} jam terakhir.",
         "en": "{n} telemetry points in the last {h} hours.",
+    },
+
+    # water quality (pH + turbidity, monitoring only)
+    "water_quality": {"id": "Kualitas air", "en": "Water quality"},
+    "water_sub": {"id": "Nilai sensor terbaru", "en": "Latest sensor readings"},
+    "ph": {"id": "pH", "en": "pH"},
+    "turbidity": {"id": "Kekeruhan", "en": "Turbidity"},
+    "ph_range": {"id": "Rentang {min}–{max}", "en": "Range {min}–{max}"},
+    "ntu_max": {"id": "Maksimal {max} NTU", "en": "Max {max} NTU"},
+    "ph_normal": {"id": "pH normal", "en": "pH normal"},
+    "water_clear": {"id": "Air jernih", "en": "Water clear"},
+    "ph_low_banner": {
+        "id": "pH {value} di bawah batas {min}.",
+        "en": "pH {value} is below the {min} limit.",
+    },
+    "ph_high_banner": {
+        "id": "pH {value} di atas batas {max}.",
+        "en": "pH {value} is above the {max} limit.",
+    },
+    "turbidity_banner": {
+        "id": "Kekeruhan {value} NTU melebihi batas {max} NTU.",
+        "en": "Turbidity {value} NTU exceeds the {max} NTU limit.",
+    },
+    "sensor_no_data": {
+        "id": "Sensor belum mengirim data",
+        "en": "No sensor reading yet",
+    },
+    "legend_ph_band": {"id": "Rentang pH {min}–{max}", "en": "pH band {min}–{max}"},
+    "legend_ntu_limit": {"id": "Batas {max} NTU", "en": "{max} NTU limit"},
+    "water_thresholds": {"id": "Ambang kualitas air", "en": "Water thresholds"},
+    "water_thresholds_sub": {
+        "id": "Hanya ambang monitoring di dashboard — tidak dikirim ke perangkat.",
+        "en": "Dashboard-only monitoring limits — nothing is sent to the device.",
+    },
+    "ph_min": {"id": "pH minimum", "en": "Minimum pH"},
+    "ph_max": {"id": "pH maksimum", "en": "Maximum pH"},
+    "ntu_max_label": {"id": "Kekeruhan maksimum (NTU)", "en": "Maximum turbidity (NTU)"},
+    "save_thresholds": {"id": "Simpan ambang", "en": "Save thresholds"},
+    "ph_range_invalid": {
+        "id": "pH minimum harus lebih kecil dari pH maksimum.",
+        "en": "Minimum pH must be below maximum pH.",
+    },
+    "water_thresholds_saved": {
+        "id": "Ambang kualitas air disimpan",
+        "en": "Water thresholds saved",
     },
 
     # alerts page

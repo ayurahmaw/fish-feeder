@@ -1,5 +1,6 @@
 % Pin map — DOIT ESP32 DevKit V1, 30-pin header
-% Pin order as documented for the 30-pin DOIT board; used pins per FACTS.md.
+% Pin order as documented for the 30-pin DOIT board; used pins per FACTS.md,
+% including GPIO 34 (pH) and GPIO 35 (turbidity) on ADC1.
 \documentclass[border=8pt]{standalone}
 \usepackage{xcolor}          % \definecolor must exist before colors.tex is read
 \input{preamble/colors}
@@ -25,6 +26,8 @@
   uart/.style ={anchor=east, text=muted,  fill=codeBg, rounded corners=2pt, inner sep=2.2pt},
   inp/.style  ={anchor=east, text=muted,  draw=muted!70, densely dotted,
                 rounded corners=2pt, inner sep=2pt},
+  inused/.style={anchor=east, text=accent, font=\sffamily\bfseries\small,
+                fill=accentLight, rounded corners=2pt, inner sep=2.2pt},
 ]
 % mirrored styles for the right-hand side
 \tikzset{
@@ -69,8 +72,8 @@
  14.500/1/EN/plain,
  13.714/2/{VP (36)}/inp,
  12.929/3/{VN (39)}/inp,
- 12.143/4/D34/inp,
- 11.357/5/D35/inp,
+ 12.143/4/D34/inused,
+ 11.357/5/D35/inused,
  10.571/6/D32/plain,
   9.786/7/D33/plain,
   9.000/8/D25/plain,
@@ -124,8 +127,9 @@
 \node[anchor=west, font=\sffamily\footnotesize] at (12.50,13.05) {strapping pin, avoid};
 \node[uart,  anchor=west] at (11.40,12.55) {TX0};
 \node[anchor=west, font=\sffamily\footnotesize] at (12.50,12.55) {UART0 to CH340, avoid};
-\node[inp,   anchor=west] at (11.40,12.05) {D34};
-\node[anchor=west, font=\sffamily\footnotesize] at (12.50,12.05) {input only (34--39)};
+\node[inused,anchor=west] at (11.40,12.05) {D34};
+\node[anchor=west, font=\sffamily\footnotesize] at (12.50,12.05)
+  {input only, used: pH / turbidity};
 \node[plain, anchor=west] at (11.40,11.55) {D25};
 \node[anchor=west, font=\sffamily\footnotesize] at (12.50,11.55) {free / not used};
 \node[anchor=west, font=\sffamily\footnotesize, text=muted] at (11.35,10.95)
@@ -142,20 +146,22 @@
 \node[anchor=north west, font=\sffamily\bfseries\small, text=accent] at (11.35,9.00)
   {USED IN THIS DESIGN};
 \foreach \y/\a/\b in {%
- 8.45/D13/{servo PWM, 50 Hz},
- 8.00/D5/{HC-SR04 TRIG},
- 7.55/D18/{HC-SR04 ECHO 1k/2k},
- 7.10/D21/{I\textsuperscript{2}C SDA},
- 6.65/D22/{I\textsuperscript{2}C SCL},
- 6.20/{GND $\times$2}/{common ground},
- 5.75/VIN/{5 V rail in},
- 5.30/3V3/{3.3 V rail out}}{%
+  8.45/D13/{servo PWM, 50 Hz},
+  8.05/D5/{HC-SR04 TRIG},
+  7.65/D18/{HC-SR04 ECHO 1k/2k},
+  7.25/D21/{I\textsuperscript{2}C SDA},
+  6.85/D22/{I\textsuperscript{2}C SCL},
+  6.45/D34/{pH AOUT, no divider},
+  6.05/D35/{turbidity AOUT 10k/20k},
+  5.65/{GND $\times$2}/{common ground},
+  5.25/VIN/{5 V rail in},
+  4.85/3V3/{3.3 V rail out}}{%
   \node[anchor=west, font=\sffamily\bfseries\footnotesize, text=accent, inner sep=1pt]
     at (11.35,\y) {\a};
   \node[anchor=west, font=\sffamily\footnotesize, text=ink, inner sep=1pt]
     at (12.80,\y) {\b};}
 \node[anchor=west, font=\sffamily\footnotesize, text=muted]
-  at (11.40,4.70) {0x68 (RTC), 0x27 / 0x3F (LCD)};
+  at (11.40,4.50) {0x68 (RTC), 0x27 / 0x3F (LCD)};
 
 % =========================================================================
 % Forbidden-pin notes

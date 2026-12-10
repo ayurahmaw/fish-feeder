@@ -16,10 +16,21 @@ device = st.session_state["device"]
 runtime = get_runtime()
 
 
+def _last_valid(frame: pd.DataFrame, column: str):
+    """Newest non-null value in a telemetry column (sensors report independently)."""
+    if column not in frame.columns:
+        return None
+    values = frame[column].dropna()
+    return values.iloc[-1] if not values.empty else None
+
+
 @st.fragment(run_every="2s")
 def render() -> None:
     status = data.status_of(device["id"]) or {}
     threshold = float(status.get("low_feed_threshold_pct") or 20)
+    ph_min = float(status.get("ph_min") or 6.5)
+    ph_max = float(status.get("ph_max") or 8.0)
+    ntu_max = float(status.get("turbidity_max_ntu") or 50)
 
     with st.container(border=True):
         head_left, head_right = st.columns([3, 2], vertical_alignment="center")
@@ -44,10 +55,17 @@ def render() -> None:
             frame["feed_level_pct"] = pd.to_numeric(
                 frame["feed_level_pct"], errors="coerce"
             )
+            for column in ("ph", "turbidity_ntu"):
+                if column in frame.columns:
+                    frame[column] = pd.to_numeric(frame[column], errors="coerce")
             frame = frame.dropna(subset=["feed_level_pct"])
 
         latest = frame.iloc[-1] if not frame.empty else None
-        first_col, second_col, third_col = st.columns([1, 1, 2], vertical_alignment="bottom")
+        last_ph = _last_valid(frame, "ph")
+        last_ntu = _last_valid(frame, "turbidity_ntu")
+        first_col, second_col, third_col, fourth_col, fifth_col = st.columns(
+            [1, 1, 1, 1, 1], vertical_alignment="bottom"
+        )
         first_col.metric(
             t("current"),
             ui.level_text(latest["feed_level_pct"]) if latest is not None else "—",
@@ -56,7 +74,9 @@ def render() -> None:
             t("distance"),
             f"{ui.num(latest['distance_cm'])} cm" if latest is not None else "—",
         )
-        with third_col:
+        third_col.metric(t("ph"), ui.fmt_ph(last_ph))
+        fourth_col.metric(t("turbidity"), f"{ui.fmt_ntu(last_ntu)} NTU")
+        with fifth_col:
             with st.container(horizontal=True, horizontal_alignment="right"):
                 ui.badge(t("refresh_2s"), "healthy")
 
@@ -68,6 +88,19 @@ def render() -> None:
                 f"{t('legend_remaining')} · {t('legend_threshold', pct=int(threshold))} · "
                 f"{t('telemetry_points', n=len(frame), h=hours)}"
             )
+
+    with st.container(border=True):
+        head_left, head_right = st.columns([3, 2], vertical_alignment="center")
+        head_left.subheader(t("water_quality"))
+        head_left.caption(t("water_sub"))
+        with head_right:
+            with st.container(horizontal=True, horizontal_alignment="right"):
+                ui.badge(t("refresh_2s"), "healthy")
+
+        if latest is None:
+            ui.empty_state("water", t("water_quality"), t("no_telemetry_range"))
+        else:
+            ui.water_charts(frame, ph_min, ph_max, ntu_max)
 
     with st.container(border=True):
         head_left, head_right = st.columns([3, 3], vertical_alignment="center")

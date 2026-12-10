@@ -37,17 +37,21 @@ Board core: **esp32 by Espressif** (Boards Manager URL
 | pH V2 | GND | GND | common ground, close to the ESP32 GND pin |
 | pH V2 | AOUT / PO | **GPIO 34** | 0–3.0 V output, ADC1, **no divider needed** |
 | pH V2 | BNC | probe | keep the board and connector dry |
-| Turbidity (reserved) | VCC | **5 V** (`VIN`) | not implemented yet |
-| Turbidity (reserved) | GND | GND | common ground |
-| Turbidity (reserved) | AOUT | **GPIO 35** | **divider required**: 0–4.5 V → ≤3.3 V (e.g. 10 kΩ / 20 kΩ) |
+| Turbidity | VCC | **5 V** (`VIN`) | module needs 5 V; output is 0–4.5 V |
+| Turbidity | GND | GND | common ground |
+| Turbidity | AOUT | **GPIO 35** | **divider required**: 10 kΩ series + 20 kΩ to GND (4.5 V → 3.0 V) |
+
+Turbidity divider: `AOUT —[10 kΩ]—+— GPIO 35`, and `+ —[20 kΩ]— GND`. The firmware multiplies
+the pin voltage by 1.5 to recover the sensor-side voltage before applying the calibration.
 
 ECHO divider: `ECHO —[1 kΩ]—+— GPIO 18`, and `+ —[2 kΩ]— GND`. That drops 5 V to ~3.3 V.
 
-The pH board needs a **100 nF ceramic (MLCC, non-polar, ≥16 V, X7R)** bypass across its
-VCC/GND pins, as close to the module as possible. Tantalum/electrolytic capacitors are
-polarised and are only for bulk (10–100 µF on the 5 V rail, 470–1000 µF on the servo rail),
-never a substitute for the 100 nF bypass. Route AOUT away from the servo wires and keep it
-short. GPIO 34/35 are input-only and ADC1-only, which is exactly what the probes need.
+The pH board and the turbidity module each need a **100 nF ceramic (MLCC, non-polar, ≥16 V, X7R)**
+bypass across VCC/GND, as close to the module as possible — two capacitors in this build.
+Tantalum/electrolytic capacitors are polarised and are only for **bulk** energy storage on the
+servo rail (470–1000 µF here), never a substitute for the 100 nF bypass. Route AOUT away from the
+servo wires and keep it short. GPIO 34/35 are input-only and ADC1-only, which is exactly what the
+probes need.
 
 Powering the servo from `VIN` works when the board is on USB, but a moving SG90 can brown out the
 ESP32. For a stable prototype use a separate 5 V supply with a shared ground and a 470–1000 µF
@@ -165,12 +169,30 @@ Readings below 100 mV or above 3200 mV are treated as a disconnected probe/wirin
 firmware then omits `ph`/`ph_mv` instead of publishing a bogus value. No temperature measurement
 or compensation is performed.
 
+**Turbidity** — an analog 5 V turbidity module (DFRobot SEN0189-compatible) is sampled every 3 s
+on **GPIO 35**, behind a 10 kΩ / 20 kΩ divider. Each sample is printed as
+`[turb] 3200 mV -> 12.4 NTU`; the published value is the median of the last 5 samples (15 s
+smoothing), and the pin voltage is scaled back to the sensor side (×1.5) before conversion.
+Two-point calibration lives in `config.h`:
+
+```c
+#define TURB_CAL_NTU_A 0.0f    // clear water
+#define TURB_CAL_MV_A 4100.0f  // sensor-side mV in clear water
+#define TURB_CAL_NTU_B 100.0f  // reference turbid sample (placeholder — measure it)
+#define TURB_CAL_MV_B 3300.0f  // sensor-side mV in that sample
+```
+
+Murkier water produces a **lower** voltage, so the slope is negative. NTU is clamped to
+`TURB_VALID_MIN_NTU`–`TURB_VALID_MAX_NTU`; pin voltages below 150 mV or above 3100 mV are treated
+as a missing module and `turbidity_ntu`/`turbidity_mv` are omitted. Point B ships as a placeholder:
+run the calibration workflow below and reflash with the measured values.
+
 **Publishes**
 
 | Topic | Payload |
 |---|---|
 | `feeder/<device-id>/status` | `online` (retained birth); LWT `offline` (retained) registered at connect |
-| `feeder/<device-id>/telemetry` | `{"device","state","distance_cm","feed_level_pct","ph","ph_mv","ts"}` every 15 s (`distance_cm` and `ph`/`ph_mv` are omitted when their reading is invalid) |
+| `feeder/<device-id>/telemetry` | `{"device","state","distance_cm","feed_level_pct","ph","ph_mv","turbidity_ntu","turbidity_mv","ts"}` every 15 s (`distance_cm`, `ph`/`ph_mv` and `turbidity_ntu`/`turbidity_mv` are omitted when their reading is invalid) |
 | `feeder/<device-id>/ack` | `{"command_id","result","message","ts"}` — one for **every** command |
 | `feeder/<device-id>/state` | `{"event":"scheduled_feed","portions","feed_time","distance_cm","ts"}` after a local scheduled feed |
 
@@ -210,6 +232,23 @@ dashboard History tab records it as *Terjadwal*.
 6. Verify: pH 7 reads 7.00 ± 0.05 and pH 4 reads 4.00 ± 0.05. A missed step makes the probe read a
    plausible but wrong value, so always re-check against a buffer after changing constants.
 
+### Turbidity calibration workflow
+
+1. Wire the module per the table above and fit the **10 kΩ / 20 kΩ divider** before connecting
+   AOUT to GPIO 35. With clean water, a multimeter on the module AOUT should read about 4.1 V and
+   on the GPIO 35 side about 2.7 V.
+2. Flash and confirm `[turb] ADC siap di GPIO35`, then watch `[turb] <mV> mV -> <NTU>` every 3 s.
+   The printed mV is already the sensor-side value (pin mV × 1.5).
+3. **Point A** — put the sensor in a glass of clean water, wait 30–60 s and record the repeating
+   mV from about ten lines. Set `TURB_CAL_NTU_A 0.0f` and `TURB_CAL_MV_A` to that median.
+4. **Point B** — use a water sample with a known turbidity (formazine standard or a prepared
+   reference), record its median mV the same way, and set `TURB_CAL_MV_B` plus the matching
+   `TURB_CAL_NTU_B`.
+5. Reflash and verify against a third sample. The two-point line is only as good as the reference
+   value used for point B — document it in the test sheet.
+6. Keep the sensor faces clean and free of bubbles; both shift the reading without changing the
+   calibration.
+
 ## Time keeping
 
 - **Boot:** the DS3231 time is used immediately — serial prints `[rtc] waktu boot dari RTC: …`
@@ -233,6 +272,7 @@ sensors one at a time and reboot to pick them up.
 | SG90 | `manual_feed` → `error_servo`; schedules skipped and marked fired for the day |
 | DS3231 | `set_rtc` still works but the clock dies on reboot; schedules run only after a `set_rtc` |
 | pH V2 | no `ph`/`ph_mv` in telemetry (voltage outside 100–3200 mV); everything else works |
+| Turbidity | no `turbidity_ntu`/`turbidity_mv` (pin outside 150–3100 mV); everything else works |
 | LCD1602 | silent; everything else works |
 
 ## Troubleshooting
@@ -245,7 +285,7 @@ sensors one at a time and reboot to pick them up.
 | Commands stay `sent` then `timeout` | firmware not subscribed, or the ack was dropped — check serial `[ack]` lines |
 | Distance always invalid | ECHO not divided down / TRIG-ECHO swapped / sensor on 3.3 V |
 | Distance jumps between two stable values ~1.3 cm apart | ECHO is 5 V with no divider, which is out of spec for a 3.3 V pin and makes the edge timing unstable; fit a divider (1 kΩ + 2 kΩ) and recalibrate |
-| Readings drift while the gate moves | servo current spike with no bypass capacitor; measure only while idle (firmware skips `sensorTick` during a feed) and add 470 µF + 100 nF across the servo supply |
+| Readings drift while the gate moves | servo current spike with no bypass capacitor; measure only while idle (firmware skips `sensorTick` during a feed), fit the 470–1000 µF bulk on the servo rail, and fit the 100 nF bypass at each analog module |
 | ESP32 reboots when the servo moves | servo on 3.3 V or weak 5 V — use an external supply with a shared ground |
 | LCD blank | backlight pot on the PCF8574 backpack, wrong address (scan prints it), or SDA/SCL swapped |
 | Clock resets on power loss | DS3231 backup cell missing or dead (CR2032) |
@@ -253,3 +293,7 @@ sensors one at a time and reboot to pick them up.
 | pH stuck at ~7.00 after calibration | `PH_CAL_MV_A/B` still at the nominal defaults — measure the buffers and reflash |
 | pH jumps while the servo moves | 5 V rail dips; fit the 100 nF ceramic at the pH board, keep AOUT away from servo wiring, or power the servo separately |
 | pH drifts over hours | probe contaminated or stored dry; rinse and keep the tip in KCl storage solution |
+| `[turb] ... 0 mV` or always invalid | module not powered (needs 5 V), AOUT on the wrong pin, no common ground, or the divider missing |
+| Turbidity reads a constant 0 NTU | water cleaner than calibration point A; check `TURB_CAL_MV_A` and that the divider is 10 kΩ / 20 kΩ |
+| Turbidity jumps when the servo moves | 5 V rail dips; fit the 100 nF ceramic at the module and keep AOUT wiring away from servo leads |
+| Turbidity drifts over hours | algae film or air bubbles on the optical faces; clean them and re-check point A |

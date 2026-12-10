@@ -72,6 +72,10 @@ penuh. \\
 kosong. \\
  & \code{low_feed_threshold_pct} & INTEGER & 0 sampai 100, bawaan \DefaultThreshold
 & Ambang pakan menipis. \\
+ & \code{ph_min}, \code{ph_max} & REAL & not null, bawaan \PhMinDefault{} dan
+ \PhMaxDefault & Ambang bawah dan atas pH untuk notifikasi kualitas air. \\
+ & \code{turbidity_max_ntu} & REAL & not null, bawaan \TurbidityMaxNtu & Ambang
+ kekeruhan (NTU) untuk notifikasi kualitas air. \\
  & \code{is_online} & INTEGER & not null, 0 atau 1 & Dari topik status. \\
  & \code{last_seen_at} & TEXT & boleh null & Waktu data terakhir. \\
  & \code{created_at}, \code{updated_at} & TEXT & not null, waktu sekarang & Diisi
@@ -82,6 +86,10 @@ telemetry & id & INTEGER & primary key & Kunci utama. \\
  & \code{distance_cm} & REAL & boleh null & Jarak mentah sensor. \\
  & \code{feed_level_pct} & REAL & boleh null & Persentase sisa pakan. \\
  & state & TEXT & boleh null & \code{idle}, \code{feeding}, \code{error}. \\
+ & \code{ph} & REAL & boleh null & pH terkalibrasi dari probe. \\
+ & \code{ph_mv} & REAL & boleh null & Tegangan median probe pH (mV). \\
+ & \code{turbidity_ntu} & REAL & boleh null & Kekeruhan terkalibrasi (NTU). \\
+ & \code{turbidity_mv} & REAL & boleh null & Tegangan sisi sensor turbidity (mV). \\
  & \code{recorded_at} & TEXT & not null & Waktu baris masuk. \\
 \midrule
 schedules & id & INTEGER & primary key & Kunci utama. \\
@@ -122,8 +130,9 @@ Persentase sebelum dan sesudah. \\
 \midrule
 notifications & id & INTEGER & primary key & Kunci utama. \\
  & \code{device_id} & INTEGER & kunci asing, cascade & Menunjuk ke \code{devices}. \\
- & type & TEXT & not null, empat nilai & \code{feed_low}, \code{feed_empty},
-\code{feed_failed}, \code{device_offline}. \\
+ & type & TEXT & not null, tujuh nilai & \code{feed_low}, \code{feed_empty},
+\code{feed_failed}, \code{device_offline}, \code{ph_low}, \code{ph_high},
+\code{turbidity_high}. \\
  & severity & TEXT & bawaan warning & \code{info}, \code{warning},
 \code{critical}. \\
  & title & TEXT & boleh null & Judul singkat. \\
@@ -181,15 +190,21 @@ null bila persentase belum diketahui, sedangkan \code{is_low} bernilai 1 bila
 persentase di atas nol tetapi tidak lebih dari ambang perangkat. Pembedaan ``belum
 diketahui'' dan ``kosong'' dipertahankan dengan sengaja: perangkat yang sensornya
 rusak mengirim telemetri tanpa persentase, dan view tidak boleh melaporkannya
-sebagai hopper kosong. Agregat ini tidak disimpan sebagai tabel agar tidak ada
-salinan yang dapat menyimpang dari data aslinya.
+sebagai hopper kosong. Kolom \code{ph}, \code{ph_mv}, \code{turbidity_ntu}, dan
+\code{turbidity_mv} juga dibawa dari baris terbaru, bersama tiga penanda
+\code{is_ph_low}, \code{is_ph_high}, dan \code{is_turbidity_high} yang dihitung
+terhadap ambang pada tabel \code{devices}. Ketiga penanda bernilai 0 ketika nilainya
+belum diketahui, karena ketiadaan bacaan bukan kondisi alarm. Agregat ini tidak
+disimpan sebagai tabel agar tidak ada salinan yang dapat menyimpang dari data
+aslinya.
 
 \section{Data Awal}
 
 Basis data baru diisi dua hal: satu baris perangkat \code{\SeedDevice} bernama
-\SeedDeviceName{} dengan kalibrasi \HopperFull{} cm dan \HopperEmpty{} cm serta
-ambang \DefaultThreshold{} persen, dan dua jadwal contoh untuk perangkat itu, yaitu
-pakan pagi pukul 07:00 dan pakan sore pukul 17:00, masing-masing dua porsi.
+\SeedDeviceName{} dengan kalibrasi \HopperFull{} cm dan \HopperEmpty{} cm, ambang
+pakan \DefaultThreshold{} persen, serta ambang kualitas air \PhMinDefault,
+\PhMaxDefault, dan \TurbidityMaxNtu{} NTU; dan dua jadwal contoh untuk perangkat itu,
+yaitu pakan pagi pukul 07:00 dan pakan sore pukul 17:00, masing-masing dua porsi.
 Penyisipan memakai pola yang aman dijalankan berulang: baris perangkat memakai
 \code{INSERT OR IGNORE}, sedangkan jadwal hanya disisipkan bila belum ada jadwal
 pada jam yang sama. Dengan pola itu, menjalankan skema pada basis data berisi data
@@ -231,14 +246,21 @@ devices ke view status & satu ke satu & tidak berlaku & View, bukan tabel. \\
 
 \section{Migrasi Saat Inisialisasi}
 
-Inisialisasi tidak berhenti pada pembuatan skema. Ada tiga langkah pemeliharaan yang
+Inisialisasi tidak berhenti pada pembuatan skema. Ada empat langkah pemeliharaan yang
 dijalankan setiap kali proses dinyalakan dan semuanya idempoten: kolom
 \code{timezone} ditambahkan bila belum ada; baris perangkat yang masih memakai
 kalibrasi lama diselaraskan ke \HopperFull{} dan \HopperEmpty{} dengan hanya
-menyentuh baris yang masih persis bernilai bawaan lama; dan tabel \code{commands}
-dibangun ulang bila batasan tipenya belum mengenal perintah uji servo. Ketiganya
-menjaga basis data lama tetap terpakai tanpa langkah manual.
-(\file{dashboard/db.py})
+menyentuh baris yang masih persis bernilai bawaan lama; tabel \code{commands}
+dibangun ulang bila batasan tipenya belum mengenal perintah uji servo; dan kolom
+kualitas air ditambahkan bila basis data berasal dari versi lama. Langkah terakhir
+menambahkan \code{devices.ph_min}, \code{devices.ph_max},
+\code{devices.turbidity_max_ntu}, serta empat kolom pada \code{telemetry}, membangun
+ulang tabel \code{notifications} agar batasan tipenya menerima \code{ph_low},
+\code{ph_high}, dan \code{turbidity_high}, lalu membuat ulang view
+\code{v_device_status}. View harus dibuat ulang secara eksplisit karena
+\file{database/schema.sql} hanya dijalankan pada basis data yang belum ada; tanpa
+langkah itu, kolom baru tersedia tetapi view tetap versi lama. Keempat langkah
+menjaga basis data lama tetap terpakai tanpa migrasi manual. (\file{dashboard/db.py})
 
 \section{Kolom yang Ada tetapi Tidak Dipakai}
 

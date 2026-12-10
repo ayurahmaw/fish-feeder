@@ -12,6 +12,9 @@ erDiagram
     REAL sensor_full_cm "3.0 hopper full"
     REAL sensor_empty_cm "17.0 hopper empty"
     INTEGER low_feed_threshold_pct "0..100, default 20"
+    REAL ph_min "default 6.5"
+    REAL ph_max "default 8.0"
+    REAL turbidity_max_ntu "default 50"
     INTEGER is_online "0 or 1"
     TEXT last_seen_at
     TEXT created_at
@@ -24,6 +27,10 @@ erDiagram
     REAL distance_cm "raw ultrasonic"
     REAL feed_level_pct "computed percent"
     TEXT state "idle feeding error"
+    REAL ph "calibrated pH, NULL when invalid"
+    REAL ph_mv "median probe millivolts"
+    REAL turbidity_ntu "calibrated NTU, NULL when invalid"
+    REAL turbidity_mv "sensor-side millivolts"
     TEXT recorded_at
   }
 
@@ -70,7 +77,7 @@ erDiagram
   notifications {
     INTEGER id PK
     INTEGER device_id FK
-    TEXT type "feed_low feed_empty feed_failed device_offline"
+    TEXT type "feed_low feed_empty feed_failed device_offline ph_low ph_high turbidity_high"
     TEXT severity "info warning critical"
     TEXT title
     TEXT message
@@ -87,14 +94,24 @@ erDiagram
     REAL sensor_full_cm
     REAL sensor_empty_cm
     INTEGER low_feed_threshold_pct
+    REAL ph_min
+    REAL ph_max
+    REAL turbidity_max_ntu
     INTEGER is_online
     TEXT last_seen_at
     REAL distance_cm
     REAL feed_level_pct
     TEXT state
+    REAL ph
+    REAL ph_mv
+    REAL turbidity_ntu
+    REAL turbidity_mv
     TEXT measured_at
     INTEGER is_empty
     INTEGER is_low
+    INTEGER is_ph_low
+    INTEGER is_ph_high
+    INTEGER is_turbidity_high
   }
 
   devices ||--o{ telemetry : "owns, ON DELETE CASCADE"

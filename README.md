@@ -17,9 +17,10 @@ and monitoring, running entirely in one Python process before the real ESP32 fir
   ingests device traffic, alert evaluation, ack correlation, the timeout sweeper, an embedded
   SQLite database, and the Streamlit monitoring/control UI.
 - **`firmware/esp32_feeder/`** — Arduino IDE sketch for the real device: HC-SR04 level sensing,
-  SG90 gate, DS3231 clock, LCD1602 status display, local schedules, full ACK coverage.
-- **`sim.js`** — stands in for the ESP32: stable client id, birth/LWT, periodic telemetry,
-  feed-level tracking, manual-feed acks.
+  pH probe (GPIO34) and analog turbidity sensor (GPIO35, 10k/20k divider), SG90 gate,
+  DS3231 clock, LCD1602 status display, local schedules, full ACK coverage.
+- **`sim.js`** — stands in for the ESP32: stable client id, birth/LWT, periodic telemetry
+  (feed level + drifting pH/NTU), feed-level tracking, manual-feed acks.
 - **`database/`** — SQLite schema + example queries.
 - **Node-RED** — alternative visual simulator (`flows.json`), connects to the same broker.
 
@@ -35,7 +36,7 @@ seeded `feeder01`.
 
 ```
 feeder/<device>/state       device → platform  device-initiated events (scheduled_feed)
-feeder/<device>/telemetry   device → platform  periodic status ticks
+feeder/<device>/telemetry   device → platform  periodic status ticks (feed level, pH, turbidity)
 feeder/<device>/status      LWT: online/offline (retained)
 feeder/<device>/command     platform → device  all commands (manual feed, set schedule, sync RTC)
 feeder/<device>/ack         device → platform  command acknowledgement
