@@ -36,3 +36,6 @@ borderColor = "#1d4a45"
 primaryColor = "#53c9aa"
 codeBackgroundColor = "#163a36"
 codeTextColor = "#e6eeea"
+
+[server]
+enableAgentApi = true
