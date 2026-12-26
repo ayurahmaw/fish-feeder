@@ -20,8 +20,11 @@ diinisialisasi (pindai bus I\textsuperscript{2}C, siapkan \code{TRIG} dan
 \AddrLcd{} lalu \AddrLcdAlt); konfigurasi dimuat dari NVS; jaringan disiapkan
 dengan mode station, identitas dari MAC, nama host, pemindaian jaringan, alamat
 broker, buffer \MqttBuffer{} byte, keepalive \KeepAliveS{} detik, socket timeout
-sepuluh detik, dan callback pesan; splash ditampilkan pada LCD; lalu jarak diukur
-sekali agar telemetri pertama tidak kosong.
+\MqttSocketTimeoutS{} detik, batas handshake TLS \MqttTlsHandshakeS{} detik, dan
+callback pesan; loop task didaftarkan ke task watchdog ESP-IDF dengan batas
+\LoopWdtTimeoutMs{} ms, panic reset aktif, dan pemantauan idle task CPU0
+dipertahankan; splash ditampilkan pada LCD; lalu jarak diukur sekali agar
+telemetri pertama tidak kosong.
 
 \figref{fig:fw-flow-overview} memperlihatkan alur lengkap program: panel kiri adalah
 \code{setup()} yang berjalan sekali saat boot, panel kanan adalah \code{loop()}. Kotak
@@ -30,7 +33,9 @@ bergerak dari langkah yang lebih kecil ke langkah yang lebih besar, lalu kembali
 langkah 1, sehingga tidak ada dua langkah yang berjalan bersamaan. Dua deteksi tepi
 naik ditangani di dalam langkah 1: saat koneksi MQTT baru terbentuk, telemetri langsung
 dikirim sebagai penanda perangkat hidup; saat WiFi baru tersambung, permintaan
-sinkronisasi waktu dimulai.
+sinkronisasi waktu dimulai. Pada koneksi pertama setiap boot, event \code{boot} juga
+dipublikasikan sekali ke topik \topic{state} (lihat bagian Watchdog dan Pemulihan
+Boot).
 
 \figuretikz[\linewidth]{fw-flow-overview}{Alur lengkap firmware: \code{setup()} sekali
 saat boot, lalu \code{loop()} satu thread dengan pemanggilan berurutan pada
@@ -250,11 +255,44 @@ pun. Setelah lolos saringan, payload masuk ke antrean ring berukuran \CmdQueue{}
 dan dijalankan satu per satu oleh \code{commandTick}; bila antrean penuh, perintah
 baru dibuang dan dicatat di log.
 
+\section{Watchdog dan Pemulihan Boot}
+
+\code{loop()} berjalan tanpa task buatan sendiri, tetapi loop task tidak dibiarkan
+tanpa pengawas. Saat \code{setup()}, loop task didaftarkan ke task watchdog ESP-IDF
+dengan batas \LoopWdtTimeoutMs{} ms, panic reset diaktifkan, dan pemantauan idle task
+CPU0 dipertahankan. Bila \code{loop()} tidak kembali dalam batas itu, watchdog
+me-reset papan alih-alih membiarkan gate dan koneksi membeku. Panggilan jaringan
+sinkron adalah sumber blokir terpanjang di \code{loop()}, sehingga socket timeout
+disetel \MqttSocketTimeoutS{} detik dan handshake TLS dibatasi \MqttTlsHandshakeS{}
+detik; keduanya berada di bawah batas watchdog agar reset hanya dipicu oleh hang
+nyata, bukan oleh operasi jaringan yang lambat.
+
+Setiap boot, alasan reset dibaca dari ESP-IDF dan dicatat ke log serial sebagai salah
+satu string: \code{poweron}, \code{external}, \code{software}, \code{panic},
+\code{int_wdt}, \code{task_wdt}, \code{wdt}, \code{deepsleep}, \code{brownout},
+\code{sdio}, \code{usb}, \code{jtag}, \code{efuse}, \code{power_glitch},
+\code{cpu_lockup}, atau \code{unknown}. Nilai yang sama disertakan sebagai
+\code{reset_reason} di dalam snapshot perintah \code{get_state}.
+
+Setelah koneksi MQTT pertama terbentuk, firmware mempublikasikan tepat satu event
+\code{boot} non-retained pada topik \topic{state}. Payload-nya memuat \code{event},
+\code{device}, \code{reset_reason}, dan \code{ts}; field \code{ts} hanya disertakan
+bila jam sudah valid. Event tidak diulang saat koneksi MQTT tersambung ulang pada boot
+yang sama.
+
+Reset dari watchdog menutup gate: servo kembali ke posisi tertutup saat boot. Pemberian
+pakan yang sedang berjalan hilang dan tidak dilanjutkan, tetapi penanda jadwal yang
+sudah dijalankan dapat sudah tersimpan di NVS sehingga jadwal itu tidak diulang pada
+hari yang sama.
+
+\src{firmware/esp32_feeder/esp32_feeder.ino, firmware/esp32_feeder/net.cpp, firmware/esp32_feeder/config.h}
+
 \section{Mode Degradasi}
 
 Setiap periferal bersifat opsional. Dengan hanya papan pengendali terpasang,
-firmware tetap menyambung, tetap menjawab setiap perintah, dan tidak pernah
-reboot; yang hilang hanya kemampuan terkait (\tabref{tab:04-degradasi}).
+firmware tetap menyambung, tetap menjawab setiap perintah, dan tidak reset hanya
+karena periferal hilang; yang hilang hanya kemampuan terkait
+(\tabref{tab:04-degradasi}).
 
 \begin{table}[H]
 \centering

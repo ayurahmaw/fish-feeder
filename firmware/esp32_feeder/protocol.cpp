@@ -37,22 +37,25 @@ void copyText(char *dst, size_t size, const char *src) {
   dst[size - 1] = '\0';
 }
 
-void publishJson(const char *kind, JsonDocument &doc, size_t reserve = 256) {
+bool publishJson(const char *kind, JsonDocument &doc, size_t reserve = 256) {
   const size_t needed = measureJson(doc) + 1;
   if (needed > reserve) {
     Serial.printf("[mqtt] payload %s butuh %u byte > %u, dibuang\n", kind,
                   static_cast<unsigned>(needed), static_cast<unsigned>(reserve));
-    return;
+    return false;
   }
   char *buf = static_cast<char *>(malloc(needed));
   if (buf == nullptr) {
-    return;
+    return false;
   }
   const size_t written = serializeJson(doc, buf, needed);
-  if (written > 0) {
-    net::publish(net::topic(kind), String(buf, written));
+  if (written == 0) {
+    free(buf);
+    return false;
   }
+  const bool ok = net::publish(net::topic(kind), String(buf, written));
   free(buf);
+  return ok;
 }
 
 bool parseSchedules(const char *json) {
@@ -207,8 +210,18 @@ bool publishScheduledFeed(int portions, const char *feedTime, float distanceCm) 
   if (hw::clockValid()) {
     doc["ts"] = hw::clockIso();
   }
-  publishJson("state", doc, 256);
-  return true;
+  return publishJson("state", doc, 256);
+}
+
+bool publishBoot(const char *resetReason) {
+  JsonDocument doc;
+  doc["event"] = "boot";
+  doc["device"] = net::deviceId();
+  doc["reset_reason"] = resetReason != nullptr ? resetReason : "unknown";
+  if (hw::clockValid()) {
+    doc["ts"] = hw::clockIso();
+  }
+  return publishJson("state", doc, 256);
 }
 
 int thresholdPct() { return threshold; }

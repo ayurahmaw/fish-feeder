@@ -2,6 +2,8 @@
 // Contract: CONTEXT.md §10 (topics, telemetry, command, ack).
 
 #include <ArduinoJson.h>
+#include <esp_system.h>
+#include <esp_task_wdt.h>
 #include <time.h>
 
 #include "config.h"
@@ -50,6 +52,9 @@ bool wasWifiConnected = false;
 
 bool ntpRequested = false;
 bool ntpSynced = false;
+
+const char *bootResetReason = "unknown";
+bool bootEventSent = false;
 
 void onMqttMessage(const char *topic, const uint8_t *payload, unsigned int len);
 const char *stateString();
@@ -420,6 +425,7 @@ String stateSnapshotJson() {
   doc["schedules"] = proto::scheduleCount();
   doc["rssi"] = net::rssi();
   doc["fw"] = FW_VERSION;
+  doc["reset_reason"] = bootResetReason;
 
   String out;
   serializeJson(doc, out);
@@ -555,12 +561,77 @@ void ntpTick() {
   hw::displaySplashHold("NTP -> RTC", line, millis(), 4000);
 }
 
+const char *resetReasonText(esp_reset_reason_t reason) {
+  switch (reason) {
+    case ESP_RST_POWERON:
+      return "poweron";
+    case ESP_RST_EXT:
+      return "external";
+    case ESP_RST_SW:
+      return "software";
+    case ESP_RST_PANIC:
+      return "panic";
+    case ESP_RST_INT_WDT:
+      return "int_wdt";
+    case ESP_RST_TASK_WDT:
+      return "task_wdt";
+    case ESP_RST_WDT:
+      return "wdt";
+    case ESP_RST_DEEPSLEEP:
+      return "deepsleep";
+    case ESP_RST_BROWNOUT:
+      return "brownout";
+    case ESP_RST_SDIO:
+      return "sdio";
+    case ESP_RST_USB:
+      return "usb";
+    case ESP_RST_JTAG:
+      return "jtag";
+    case ESP_RST_EFUSE:
+      return "efuse";
+    case ESP_RST_PWR_GLITCH:
+      return "power_glitch";
+    case ESP_RST_CPU_LOCKUP:
+      return "cpu_lockup";
+    default:
+      return "unknown";
+  }
+}
+
+// Register the loop task with the task watchdog so a hang panic-resets the
+// board. idle_core_mask 1 keeps CPU0 idle-task monitoring; CPU1 is unused.
+void enableLoopWatchdog() {
+  esp_task_wdt_config_t config = {
+      .timeout_ms = LOOP_WDT_TIMEOUT_MS,
+      .idle_core_mask = 1,
+      .trigger_panic = true,
+  };
+  esp_err_t err = esp_task_wdt_reconfigure(&config);
+  if (err == ESP_ERR_INVALID_STATE) {
+    // TWDT not initialized yet: initialize it with our configuration instead.
+    err = esp_task_wdt_init(&config);
+  }
+  if (err != ESP_OK) {
+    Serial.printf("[wdt] enable failed: %s\n", esp_err_to_name(err));
+    return;
+  }
+  enableLoopWDT();
+  Serial.printf("[wdt] loop watchdog enabled (%lu ms, panic reset)\n",
+                static_cast<unsigned long>(LOOP_WDT_TIMEOUT_MS));
+}
+
 }  // namespace
 
 void setup() {
   Serial.begin(SERIAL_BAUD);
   delay(300);
   Serial.printf("\n[feeder] fw %s\n", FW_VERSION);
+
+  const esp_reset_reason_t reason = esp_reset_reason();
+  bootResetReason = resetReasonText(reason);
+  Serial.printf("[boot] reset reason: %s (%d)\n", bootResetReason,
+                static_cast<int>(reason));
+  enableLoopWatchdog();
 
   hw::begin();
   measurePh();
@@ -582,6 +653,9 @@ void loop() {
   net::tick();
 
   if (net::connected() && !wasMqttConnected) {
+    if (!bootEventSent && proto::publishBoot(bootResetReason)) {
+      bootEventSent = true;
+    }
     publishTelemetry();
     Serial.println("[mqtt] siap — telemetry awal terkirim");
   }

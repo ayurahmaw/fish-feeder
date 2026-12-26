@@ -50,6 +50,11 @@
 // Unique topic namespace so a public broker is not shared with other projects.
 #define TOPIC_PREFIX "feeder-ayurahmaw"
 
+// Keep blocking MQTT calls below LOOP_WDT_TIMEOUT_MS so a slow broker or TLS
+// handshake cannot trip the loop watchdog.
+#define MQTT_SOCKET_TIMEOUT_SEC 5
+#define MQTT_TLS_HANDSHAKE_TIMEOUT_SEC 10
+
 // ===========================================================================
 // Pins — ESP32-WROOM-32 DevKit V1 (30-pin)
 // ===========================================================================
@@ -146,6 +151,9 @@
 #define DISPLAY_INTERVAL_MS 500UL
 #define DISPLAY_PAGE_MS 4000UL
 #define DISPLAY_TZ "WIB"
+
+// Loop task watchdog; a hang auto-resets the board via panic reset.
+#define LOOP_WDT_TIMEOUT_MS 30000UL
 
 // ===========================================================================
 // Time sync — SNTP on WiFi connect, DS3231 keeps local wall-clock as backup

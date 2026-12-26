@@ -113,7 +113,9 @@ Nilai lama 5.0/25.0 sudah **tidak dipakai** (dimigrasi 2026-11-19).
 | `DISPLAY_PAGE_MS` | 4000 ms | ganti halaman LCD saat ada error |
 | `MQTT_RETRY_MS` | 5000 ms | jeda percobaan connect |
 | keepalive MQTT | 60 s | `setKeepAlive(60)` |
-| socket timeout | 10 s | |
+| `MQTT_SOCKET_TIMEOUT_SEC` | 5 s | socket timeout PubSubClient |
+| `MQTT_TLS_HANDSHAKE_TIMEOUT_SEC` | 10 s | batas handshake TLS; di bawah WDT |
+| `LOOP_WDT_TIMEOUT_MS` | 30000 ms | task watchdog `loop()`; hang → reset |
 | `SCHEDULE_WINDOW_SEC` | 60 s | jendela eksekusi jadwal |
 | `MAX_SCHEDULES` | 8 | |
 | NTP min epoch | 1600000000 | |
@@ -159,16 +161,19 @@ telemetry; kalau manual, publish telemetry lalu ack.
 ```
 setup():
   Serial.begin(115200) — delay 300 ms
+  loop WDT: esp_task_wdt_reconfigure(LOOP_WDT_TIMEOUT_MS = 30000) + enableLoopWDT();
+            monitoring idle task CPU0 tetap, panic reset aktif
+  reset reason boot dicatat ke serial
   hw::begin(): I2C scan, ADC pH (GPIO34) + ADC TDS (GPIO35), 12-bit, 12 dB,
                TRIG/ECHO, servo attach (closed), DS3231 probe, LCD probe 0x27→0x3F
   proto::begin(): NVS load threshold, fireDate, fireMask, schedules
   net::begin(): WiFi STA, device id dari MAC, hostname, scan, client.setServer, buffer 1024,
-                keepAlive 60, socketTimeout 10, callback
+                keepAlive 60, socketTimeout 5, TLS handshake timeout 10, callback
   splash LCD 3000 ms, ukur pH, ukur TDS, ukur jarak
 
 loop():
   net::tick()
-  (rising edge MQTT)  -> publishTelemetry()
+  (rising edge MQTT)  -> publishTelemetry(); state boot (sekali per boot, non-retained)
   (rising edge WiFi)  -> ntpStart()
   commandTick()  1 perintah per iterasi
   ntpTick()
@@ -181,6 +186,15 @@ loop():
   displayTick()  500 ms
 ```
 
+Watchdog: `loop()` terdaftar di task watchdog ESP-IDF (`esp_task_wdt_reconfigure` +
+`enableLoopWDT`, timeout 30000 ms); hang → reset. Monitoring idle task CPU0 tetap aktif dan
+panic reset aktif. Socket timeout 5 s dan TLS handshake timeout 10 s menjaga panggilan jaringan
+tetap di bawah timeout WDT.
+
+Boot: reset reason dicatat ke serial saat boot; setelah MQTT tersambung, satu event `state`
+`boot` (non-retained, sekali per boot) dikirim bersama telemetry awal. `get_state` menyertakan
+`reset_reason` di snapshot.
+
 ---
 
 ## 8. Topik & payload
@@ -190,7 +204,7 @@ loop():
 | `status` | device → platform | **ya** | 0 | string `online` (birth) / `offline` (LWT) |
 | `telemetry` | device → platform | tidak | 0 | JSON |
 | `ack` | device → platform | tidak | 0 | JSON |
-| `state` | device → platform | tidak | 0 | JSON (`scheduled_feed`) |
+| `state` | device → platform | tidak | 0 | JSON (`scheduled_feed`, `boot`) |
 | `command` | platform → device | tidak | 1 (subscribe) | JSON |
 
 telemetry:
@@ -213,6 +227,14 @@ state:
 ```json
 {"event":"scheduled_feed","device":"…","portions":2,"feed_time":"07:00:00","distance_cm":14.8,"ts":"…"}
 ```
+boot:
+```json
+{"event":"boot","device":"…","reset_reason":"task_wdt","ts":"…"}
+```
+Event `boot` dikirim sekali per boot setelah MQTT tersambung (non-retained); `ts` hanya ada bila
+jam valid. Reset reason: `poweron`, `external`, `software`, `panic`, `int_wdt`, `task_wdt`,
+`wdt`, `deepsleep`, `brownout`, `sdio`, `usb`, `jtag`, `efuse`, `power_glitch`, `cpu_lockup`,
+`unknown`.
 
 command:
 ```json
@@ -228,7 +250,11 @@ Tipe command dan ack yang diharapkan:
 | `set_schedule` | `{"schedules":[…]}` | parse gagal → `error_bad_payload` | `ok`, "schedules stored: N" |
 | `set_threshold` | `{"threshold_pct":0..100}` | di luar 0..100 → `error_bad_payload` | `ok`, "threshold N%" |
 | `set_rtc` | `{"datetime":"YYYY-MM-DDTHH:MM:SS"}` | parse gagal → `error_bad_payload` | `ok`, "rtc set" |
-| `get_state` | `{}` | — | `ok` + snapshot JSON di `message` |
+| `get_state` | `{}` | — | `ok` + snapshot JSON di `message` (termasuk `reset_reason`) |
+
+Snapshot `get_state` (`stateSnapshotJson`): `state`, `distance_cm`, `feed_level_pct`, `ph`,
+`ph_mv`, `tds_ppm`, `tds_mv`, `rtc` (bila jam valid), `threshold`, `schedules`, `rssi`, `fw`,
+`reset_reason`; field sensor hilang bila tidak valid.
 
 Firmware mengabaikan semua pesan yang topiknya bukan `command` (broker tertanam bisa mengirim
 retained milik topik lain).

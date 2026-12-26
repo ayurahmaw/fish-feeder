@@ -43,6 +43,7 @@ bool pop(Command &out);
 void ack(const char *commandId, const char *result, const String &message);
 void publishTelemetry(const Telemetry &t);
 bool publishScheduledFeed(int portions, const char *feedTime, float distanceCm);
+bool publishBoot(const char *resetReason);
 
 int thresholdPct();
 void setThresholdPct(int pct);

@@ -234,8 +234,15 @@ def handle_state(device_code: str, payload: dict) -> None:
     """
     device = db.ensure_device(device_code)
     payload = payload or {}
+    event = payload.get("event")
 
-    if payload.get("event") != "scheduled_feed":
+    if event == "boot":
+        reason = str(payload.get("reset_reason") or "unknown")
+        db.touch_device(device["id"], True)
+        log(f"device {device_code} boot: reset_reason={reason}")
+        return
+
+    if event != "scheduled_feed":
         log(f"state dari {device_code} tanpa event dikenal — diabaikan")
         return
 

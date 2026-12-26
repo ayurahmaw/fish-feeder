@@ -171,7 +171,7 @@ Semua topik memakai format `<prefix>/<device_id>/<jenis>`. Prefix default di kod
 |---|---|---|
 | `feeder/<device_id>/status` | device → platform | `online` / `offline` (string, **retained**; LWT saat device mati) |
 | `feeder/<device_id>/telemetry` | device → platform | JSON: `{device, state, distance_cm, feed_level_pct, ph, ph_mv, tds_ppm, tds_mv, ts}` |
-| `feeder/<device_id>/state` | device → platform | Snapshot state lengkap (jadwal, RTC, level pakan) |
+| `feeder/<device_id>/state` | device → platform | JSON event yang dipicu device: `scheduled_feed` dan `boot` (lihat §10.6) |
 | `feeder/<device_id>/command` | platform → device | JSON: `{command_id, type, payload, timestamp}` |
 | `feeder/<device_id>/ack` | device → platform | JSON: `{command_id, result, message, ts}` — **wajib** untuk setiap command |
 
@@ -197,16 +197,18 @@ Semua topik memakai format `<prefix>/<device_id>/<jenis>`. Prefix default di kod
 
 ### 7.1 Hardware Flowchart (ESP32 Loop)
 1. Inisialisasi WiFi & MQTT Server (Set LWT `offline` ke `feeder/<device_id>/status`, retain).
-2. Publish status `online` (retain), Subscribe ke `feeder/<device_id>/command`.
+2. Publish status `online` (retain), Subscribe ke `feeder/<device_id>/command`. Setelah koneksi MQTT pertama terbentuk, publish event `boot` (non-retained) ke `feeder/<device_id>/state` satu kali per boot.
 3. Masuk ke Non-blocking Loop (menggunakan `millis()`, tanpa `delay()`).
 4. Cek jadwal lokal (`checkLocalSchedule()`) & eksekusi gerakan servo (`advanceServoStep()`).
 5. Jika ada pesan MQTT masuk di topik command, cek `type`:
    - Jika `manual_feed` -> jalankan `startFeed(portions)` secara non-blocking.
    - Jika `set_schedule`, `set_threshold`, `set_rtc` -> simpan konfigurasi.
-   - Jika `get_state` -> susun state lengkap.
+   - Jika `get_state` -> susun state lengkap (termasuk `reset_reason`).
    - Publish ACK (Acknowledgment) dengan `command_id` dan `result` — **untuk semua tipe, sukses maupun gagal**.
 6. Jika masuk periode pengiriman data sensor -> publish telemetry `{device, state, distance_cm, ph, tds_ppm, tds_mv}`.
 7. Ulangi loop selama terhubung. Jika putus, broker menerbitkan LWT `offline`.
+
+> **Watchdog & reset:** loop task terdaftar di task watchdog ESP-IDF dengan timeout 30 s (`LOOP_WDT_TIMEOUT_MS`), panic reset aktif, dan idle task CPU0 tetap dipantau. Socket timeout 5 s (`MQTT_SOCKET_TIMEOUT_SEC`) dan handshake TLS 10 s (`MQTT_TLS_HANDSHAKE_TIMEOUT_SEC`) menjaga panggilan jaringan sinkron tetap di bawah watchdog. Alasan reset dibaca saat boot, dicatat ke log, lalu dikirim sebagai event `boot` (§10.6) dan disertakan sebagai `reset_reason` di snapshot `get_state`. Reset watchdog menutup gate saat boot, tetapi pemberian pakan yang sedang berjalan hilang; penanda jadwal yang sudah dijalankan dapat sudah tersimpan di NVS sehingga jadwal itu tidak diulang pada hari yang sama.
 
 ### 7.2 Website Flowchart (Streamlit)
 1. Muat Antarmuka (Sidebar: pilih device, status broker/worker/DB, tombol "Muat ulang data").
@@ -268,6 +270,9 @@ Pengujian dan analisis didasarkan pada parameter teknis IT. Target di bawah adal
 | Keepalive | 60 s | |
 | LWT (Will) | topic `feeder/<device_id>/status`, payload `offline`, **retain=true** | Otomatis terpublish broker saat device mati |
 | Saat connect | publish `online` ke `feeder/<device_id>/status`, **retain=true** (birth) | Lalu subscribe command |
+| Socket timeout | 5 s | `MQTT_SOCKET_TIMEOUT_SEC`; menjaga panggilan jaringan sinkron di bawah watchdog |
+| TLS handshake | 10 s | `MQTT_TLS_HANDSHAKE_TIMEOUT_SEC`; berlaku bila `MQTT_USE_TLS` aktif |
+| Task watchdog loop | 30 s | `LOOP_WDT_TIMEOUT_MS`; loop task terdaftar di task watchdog ESP-IDF, panic reset aktif, idle task CPU0 tetap dipantau |
 
 **Publish oleh device (4 topic):**
 
@@ -276,7 +281,7 @@ Pengujian dan analisis didasarkan pada parameter teknis IT. Target di bawah adal
 | `feeder/feeder01/status` | connect (birth) + LWT | string `online` / `offline` (bukan JSON) |
 | `feeder/feeder01/telemetry` | periodik 10–30 s | JSON (lihat §10.2) |
 | `feeder/feeder01/ack` | **wajib** balas tiap command | JSON (lihat §10.4) |
-| `feeder/feeder01/state` | setelah firmware mengeksekusi jadwal lokal | JSON event `scheduled_feed` (lihat §10.6) |
+| `feeder/feeder01/state` | setelah mengeksekusi jadwal lokal, dan sekali setelah koneksi MQTT pertama tiap boot | JSON event `scheduled_feed` atau `boot` (lihat §10.6) |
 
 **Subscribe oleh device (1 topic):**
 
@@ -338,7 +343,7 @@ Aplikasi juga menerima alias `tds` / `ppm` untuk `tds_ppm` (batas 0–1000) dan 
 | `set_schedule` | `{ "schedules": [ { "id": 1, "feed_time": "07:00:00", "portions": 2 } ] }` | Simpan ke NVS/RTC, ACK |
 | `set_threshold` | `{ "threshold_pct": 25 }` | Simpan, ACK |
 | `set_rtc` | `{ "datetime": "2026-09-23T13:00:00" }` | Set RTC internal, ACK |
-| `get_state` | `{}` | Balas state lengkap via ACK |
+| `get_state` | `{}` | Balas state lengkap via ACK (snapshot termasuk `reset_reason`) |
 
 ### 10.4 Payload Ack (device → platform, WAJIB untuk setiap command)
 ```json
@@ -368,10 +373,13 @@ Aturan:
 - [ ] State `feeding` saat motor jalan
 - [ ] Reconnect otomatis + publish birth ulang saat sambungan kembali
 - [ ] Publish event `scheduled_feed` setelah mengeksekusi jadwal lokal (lihat §10.6)
+- [ ] Catat alasan reset saat boot, sertakan `reset_reason` di snapshot `get_state`, dan publish event `boot` satu kali per boot setelah koneksi MQTT terbentuk (non-retained, lihat §10.6)
+- [ ] Loop task terdaftar di task watchdog ESP-IDF (timeout 30 s, panic reset, idle task CPU0 tetap dipantau); socket timeout 5 s dan TLS handshake 10 s agar panggilan jaringan di bawah watchdog
 
 ### 10.6 Payload State / Event (device → platform)
 Topic `feeder/feeder01/state` dipakai device untuk melaporkan **kejadian yang dipicu device sendiri**.
-Saat ini hanya satu event: jadwal harian yang dieksekusi firmware (platform tidak punya scheduler).
+Ada dua event: jadwal harian yang dieksekusi firmware (platform tidak punya scheduler) dan event
+`boot` yang dikirim sekali setiap boot. Keduanya non-retained.
 
 ```json
 {
@@ -388,8 +396,26 @@ Saat ini hanya satu event: jadwal harian yang dieksekusi firmware (platform tida
   sedangkan `feed_level_before_pct` diambil dari baris telemetry terakhir.
 - Handler: `handlers.handle_state()` → INSERT `feeding_logs` dengan `trigger_type='scheduled'`,
   `command_id = NULL`, `status='success'` → muncul di tab **History** sebagai "Terjadwal".
-- Event ini **tidak** butuh ack (tidak ada command yang dikorelasikan). Event lain di topic ini hanya
-  dicatat ke log, bukan ke database.
+
+Event `boot` dikirim tepat sekali setiap boot, setelah koneksi MQTT pertama terbentuk, dan tidak
+diulang saat koneksi tersambung ulang pada boot yang sama:
+
+```json
+{
+  "event": "boot",
+  "device": "feeder01",
+  "reset_reason": "task_wdt",
+  "ts": "2026-09-23T07:00:01Z"
+}
+```
+
+- `reset_reason` berisi salah satu dari: `poweron`, `external`, `software`, `panic`, `int_wdt`,
+  `task_wdt`, `wdt`, `deepsleep`, `brownout`, `sdio`, `usb`, `jtag`, `efuse`, `power_glitch`,
+  `cpu_lockup`, `unknown`.
+- `ts` hanya disertakan bila jam sudah valid.
+- Nilai `reset_reason` yang sama disertakan di snapshot `get_state` (field `message`).
+- Event `boot` dan `scheduled_feed` tidak butuh ack (tidak ada command yang dikorelasikan). Event lain
+  di topic ini hanya dicatat ke log, bukan ke database.
 
 ---
 
@@ -622,6 +648,8 @@ flowchart TD
 ```
 
 > **Dirancang single-threaded (Arduino IDE, `void loop()`).** ESP32 memang dual-core + FreeRTOS dan core Arduino sudah menjalankan task latar (WiFi/lwIP/TCP), tetapi sketch-nya cukup satu **super-loop**: tidak ada `xTaskCreate`, tidak ada thread buatan sendiri. Syarat: jangan `delay()` di jalur utama; pakai MQTT client sinkron (`PubSubClient`/`arduino-mqtt`); panggil `client.loop()` sesering mungkin; gerak servo sebagai state machine (satu langkah per `loop()`).
+>
+> **Watchdog:** loop task didaftarkan ke task watchdog ESP-IDF (timeout 30 s, panic reset aktif, idle task CPU0 tetap dipantau), sehingga hang memicu reset. Panggilan jaringan sinkron dibatasi socket timeout 5 s dan TLS handshake 10 s agar tetap di bawah watchdog. Reset menutup gate saat boot, tetapi pemberian pakan yang sedang berjalan hilang dan penanda jadwal yang sudah dijalankan dapat sudah tersimpan di NVS; alasan reset dilaporkan lewat event `boot` (§10.6).
 >
 > **Selisih `sim.js` vs target firmware:** `sim.js` hanya menangani `manual_feed` (ACK `ok`, level −2 per porsi) dan `ping`. `set_schedule` / `set_threshold` / `set_rtc` / `get_state` **tidak di-ACK** oleh `sim.js` → akan `timeout` di platform. Firmware ESP32 wajib meng-ACK semua tipe (lihat §10.5).
 

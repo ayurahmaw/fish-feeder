@@ -41,8 +41,8 @@ connect dan \code{offline} sebagai LWT. Bukan JSON. \\
 state, jarak, persentase, pH (opsional), TDS (opsional), dan waktu. \\
 \code{ack} & perangkat ke platform & tidak & 0 & JSON berisi
 \code{command_id}, hasil, pesan, dan waktu. \\
-\code{state} & perangkat ke platform & tidak & 0 & JSON event
-\code{scheduled_feed} yang dipicu perangkat sendiri. \\
+\code{state} & perangkat ke platform & tidak & 0 & JSON event yang dipicu
+perangkat sendiri: \code{scheduled_feed} dan \code{boot}. \\
 \code{command} & platform ke perangkat & tidak & 1 & JSON berisi
 \code{command_id}, tipe, payload, dan waktu. \\
 \bottomrule
@@ -91,6 +91,21 @@ sebagai level sesudah.
 \begin{lstlisting}[style=report]
 {"event":"scheduled_feed","device":"feeder-64008c","portions":2,
  "feed_time":"07:00:00","distance_cm":14.8,"ts":"2026-11-19T07:00:01"}
+\end{lstlisting}
+
+Event \code{boot} dikirim tepat sekali setiap boot, setelah koneksi MQTT pertama
+terbentuk, dan tidak diulang saat koneksi tersambung ulang pada boot yang sama.
+Event ini non-retained. Field \code{reset_reason} menjelaskan penyebab boot dengan
+salah satu nilai \code{poweron}, \code{external}, \code{software}, \code{panic},
+\code{int_wdt}, \code{task_wdt}, \code{wdt}, \code{deepsleep}, \code{brownout},
+\code{sdio}, \code{usb}, \code{jtag}, \code{efuse}, \code{power_glitch},
+\code{cpu_lockup}, atau \code{unknown}; field \code{ts} disertakan bila jam sudah
+valid. Nilai \code{reset_reason} yang sama juga dikembalikan di dalam snapshot
+\code{get_state}.
+
+\begin{lstlisting}[style=report]
+{"event":"boot","device":"feeder-64008c","reset_reason":"task_wdt",
+ "ts":"2026-11-19T13:00:00"}
 \end{lstlisting}
 
 Ack adalah pesan yang mengikat perintah dengan hasilnya. Field \code{command_id}
@@ -147,7 +162,8 @@ menghasilkan \code{error_bad_payload}. & \code{ok} dengan ambang yang dipakai. \
 gagal di-parse menghasilkan \code{error_bad_payload}. & \code{ok}; bila RTC tidak
 ada, pesan menyebutkan pemakaian jam internal. \\
 \code{get_state} & Objek kosong & Tidak ada penjagaan khusus. & \code{ok} dengan
-snapshot keadaan di dalam field \code{message}. \\
+snapshot keadaan di dalam field \code{message}; snapshot memuat
+\code{reset_reason}. \\
 \bottomrule
 \end{tabular}
 \end{table}

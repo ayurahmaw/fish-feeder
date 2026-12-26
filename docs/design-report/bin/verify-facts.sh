@@ -64,6 +64,9 @@ else
     DISPLAY_INTERVAL_MS:DisplayMs
     DISPLAY_PAGE_MS:PageMs
     MQTT_RETRY_MS:RetryMs
+    LOOP_WDT_TIMEOUT_MS:LoopWdtTimeoutMs
+    MQTT_SOCKET_TIMEOUT_SEC:MqttSocketTimeoutS
+    MQTT_TLS_HANDSHAKE_TIMEOUT_SEC:MqttTlsHandshakeS
     MAX_SCHEDULES:MaxSchedules
     SCHEDULE_WINDOW_SEC:WindowS
     MQTT_BUFFER_SIZE:MqttBuffer

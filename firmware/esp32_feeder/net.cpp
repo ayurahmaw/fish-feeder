@@ -130,11 +130,12 @@ void begin(CommandHandler handler) {
 #if MQTT_USE_TLS
   // Encryption without pinning a CA bundle; pair with username/password.
   transport.setInsecure();
+  transport.setHandshakeTimeout(MQTT_TLS_HANDSHAKE_TIMEOUT_SEC);
 #endif
   client.setServer(MQTT_HOST, MQTT_PORT);
   client.setBufferSize(MQTT_BUFFER_SIZE);
   client.setKeepAlive(60);
-  client.setSocketTimeout(10);
+  client.setSocketTimeout(MQTT_SOCKET_TIMEOUT_SEC);
   client.setCallback(onMqttMessage);
 }
 

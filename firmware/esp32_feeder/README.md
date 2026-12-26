@@ -222,7 +222,7 @@ unchanged.
 | `feeder/<device-id>/status` | `online` (retained birth); LWT `offline` (retained) registered at connect |
 | `feeder/<device-id>/telemetry` | `{"device","state","distance_cm","feed_level_pct","ph","ph_mv","tds_ppm","tds_mv","ts"}` every 15 s (`distance_cm`, `ph`/`ph_mv` and `tds_ppm`/`tds_mv` are omitted when their reading is invalid) — `tds_ppm` has one decimal, `tds_mv` is the integer GPIO35 pin voltage in mV (no scaling) |
 | `feeder/<device-id>/ack` | `{"command_id","result","message","ts"}` — one for **every** command |
-| `feeder/<device-id>/state` | `{"event":"scheduled_feed","portions","feed_time","distance_cm","ts"}` after a local scheduled feed |
+| `feeder/<device-id>/state` | `{"event":"scheduled_feed","portions","feed_time","distance_cm","ts"}` after a local scheduled feed; `{"event":"boot","device","reset_reason","ts"}` once per boot after MQTT connects (non-retained; `ts` only when the clock is valid) |
 
 Example TDS fields: `"tds_ppm": 367.5, "tds_mv": 1000` (1000 mV → 367.5 ppm at 25 °C with
 `TDS_CAL_FACTOR` 1.0).
@@ -239,7 +239,7 @@ deliver retained messages of other topics).
 | `set_schedule` | stores up to 8 schedules in NVS, replaces the previous set | `ok` / `error_bad_payload` |
 | `set_threshold` | stores `threshold_pct` in NVS | `ok` / `error_bad_payload` |
 | `set_rtc` | local wall-clock `YYYY-MM-DDTHH:MM:SS` → DS3231 (falls back to a RAM clock) | `ok` |
-| `get_state` | compact JSON snapshot in `message` | `ok` |
+| `get_state` | compact JSON snapshot in `message` (includes `reset_reason`) | `ok` |
 
 A **portion** = open the gate (`PORTION_OPEN_MS`), close it, settle (`SERVO_SETTLE_MS`), then wait
 `PORTION_GAP_MS` before the next portion. Tune in `config.h`.
@@ -294,6 +294,39 @@ tissue are enough. Calibrate before settling on the final probe or when readings
 6. There is **no temperature compensation** — the firmware assumes 25 °C, so calibrate at 25 °C
    and re-check the factor if the operating temperature changes. Keep the probe electrodes clean
    and free of air bubbles; both shift the reading without changing the calibration.
+
+## Watchdog and reset
+
+- `LOOP_WDT_TIMEOUT_MS` = `30000UL`: `loop()` is subscribed to the ESP-IDF task watchdog with
+  `esp_task_wdt_reconfigure()` + `enableLoopWDT()`. A hung `loop()` for 30 s triggers a
+  task-watchdog panic reset. Core 0 idle-task monitoring and panic reset stay enabled.
+- Network calls stay below the watchdog window: `MQTT_SOCKET_TIMEOUT_SEC` = 5 (PubSubClient
+  socket timeout) and `MQTT_TLS_HANDSHAKE_TIMEOUT_SEC` = 10 (TLS handshake timeout).
+- At boot the firmware logs the reset reason to serial. After MQTT connects it publishes one
+  non-retained `state` event, once per boot:
+  `{"event":"boot","device":"...","reset_reason":"...","ts":"..."}` (`ts` only when the clock is
+  valid). `get_state` snapshots also include `reset_reason`.
+
+Reset reason strings:
+
+| String | Reset reason |
+|---|---|
+| `poweron` | power-on reset |
+| `external` | external pin reset |
+| `software` | software reset |
+| `panic` | panic / exception |
+| `int_wdt` | interrupt watchdog |
+| `task_wdt` | task watchdog |
+| `wdt` | other watchdog reset |
+| `deepsleep` | deep-sleep wake |
+| `brownout` | brownout |
+| `sdio` | SDIO reset |
+| `usb` | USB reset |
+| `jtag` | JTAG reset |
+| `efuse` | eFuse error |
+| `power_glitch` | power glitch |
+| `cpu_lockup` | CPU lockup |
+| `unknown` | unmapped value |
 
 ## Time keeping
 
