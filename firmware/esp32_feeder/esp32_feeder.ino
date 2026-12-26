@@ -30,9 +30,9 @@ float phValue = -1;
 float phMv = -1;
 bool phValid = false;
 
-float turbNtu = -1;
-float turbMv = -1;
-bool turbValid = false;
+float tdsPpm = -1;
+float tdsMv = -1;
+bool tdsValid = false;
 
 // Kategori peringatan terakhir: 0 normal, 1 menipis, 2 habis.
 uint8_t feedWarnLevel = 0;
@@ -40,7 +40,7 @@ bool feedWarnKnown = false;
 
 uint32_t lastSensorAt = 0;
 uint32_t lastPhAt = 0;
-uint32_t lastTurbAt = 0;
+uint32_t lastTdsAt = 0;
 uint32_t lastTelemetryAt = 0;
 uint32_t lastDisplayAt = 0;
 uint32_t lastSecondAt = 0;
@@ -174,26 +174,26 @@ void phTick() {
   measurePh();
 }
 
-void measureTurbidity() {
-  const hw::TurbidityReading r = hw::readTurbidity();
-  turbNtu = r.ntu;
-  turbMv = r.mv;
-  turbValid = r.valid;
+void measureTds() {
+  const hw::TdsReading r = hw::readTds();
+  tdsPpm = r.ppm;
+  tdsMv = r.mv;
+  tdsValid = r.valid;
   if (r.valid) {
-    Serial.printf("[turb] %d mV -> %.1f NTU\n", (int)r.mv, r.ntu);
+    Serial.printf("[tds] %d mV -> %.1f ppm\n", (int)r.mv, r.ppm);
   } else {
-    Serial.printf("[turb] tidak valid (%d mV) — cek VCC 5V/GND/AOUT + pembagi\n",
+    Serial.printf("[tds] tidak valid (%d mV) — cek VCC 3.3-5V/GND/AOUT\n",
                   (int)r.mv);
   }
 }
 
-void turbTick() {
+void tdsTick() {
   const uint32_t now = millis();
-  if (now - lastTurbAt < TURB_INTERVAL_MS) {
+  if (now - lastTdsAt < TDS_INTERVAL_MS) {
     return;
   }
-  lastTurbAt = now;
-  measureTurbidity();
+  lastTdsAt = now;
+  measureTds();
 }
 
 const char *stateString() {
@@ -215,9 +215,9 @@ void publishTelemetry() {
   frame.phValid = phValid;
   frame.ph = phValue;
   frame.phMv = phMv;
-  frame.turbidityValid = turbValid;
-  frame.turbidityNtu = turbNtu;
-  frame.turbidityMv = turbMv;
+  frame.tdsValid = tdsValid;
+  frame.tdsPpm = tdsPpm;
+  frame.tdsMv = tdsMv;
   proto::publishTelemetry(frame);
 }
 
@@ -409,9 +409,9 @@ String stateSnapshotJson() {
     doc["ph"] = roundf(phValue * 100.0f) / 100.0f;
     doc["ph_mv"] = (int)roundf(phMv);
   }
-  if (turbValid) {
-    doc["turbidity_ntu"] = roundf(turbNtu * 10.0f) / 10.0f;
-    doc["turbidity_mv"] = (int)roundf(turbMv);
+  if (tdsValid) {
+    doc["tds_ppm"] = roundf(tdsPpm * 10.0f) / 10.0f;
+    doc["tds_mv"] = (int)roundf(tdsMv);
   }
   if (hw::clockValid()) {
     doc["rtc"] = hw::clockIso();
@@ -564,7 +564,7 @@ void setup() {
 
   hw::begin();
   measurePh();
-  measureTurbidity();
+  measureTds();
   if (hw::clockValid()) {
     Serial.printf("[rtc] waktu boot dari RTC: %s\n", hw::clockIso().c_str());
   } else {
@@ -598,7 +598,7 @@ void loop() {
   feedTick();
   sensorTick();
   phTick();
-  turbTick();
+  tdsTick();
   scheduleTick();
   telemetryTick();
   displayTick();

@@ -45,13 +45,13 @@ Schedules (mengubah jadwal dan mengirimkannya), dan Control (mengirim perintah).
 \toprule
 \textbf{Halaman} & \textbf{Isi} & \textbf{Aksi tulis} \\
 \midrule
-Status & Sisa pakan, jarak sensor, pH, kekeruhan, state perangkat, dan penanda dalam
+Status & Sisa pakan, jarak sensor, pH, TDS, state perangkat, dan penanda dalam
 jaringan, dari view \code{v_device_status}. & Tidak ada. \\
-Live & Grafik sisa pakan serta grafik pH dan kekeruhan untuk rentang 1, 6, atau 24
+Live & Grafik sisa pakan serta grafik pH dan TDS untuk rentang 1, 6, atau 24
 jam, ditambah tabel \LiveTail{} pesan MQTT terakhir dari buffer memori worker. &
 Tidak ada. \\
 Alerts & Notifikasi pakan menipis, pakan habis, pemberian pakan gagal, perangkat
-offline, pH di luar rentang, dan air terlalu keruh. & Menandai satu atau semua
+offline, pH di luar rentang, dan TDS di atas batas. & Menandai satu atau semua
 notifikasi dibaca. \\
 History & Riwayat pemberian pakan 1, 7, atau 30 hari beserta level sebelum dan
 sesudah, jenis pemicu, dan status. & Tidak ada. \\
@@ -59,7 +59,7 @@ Schedules & Daftar jadwal; tambah, ubah, hapus, aktifkan atau nonaktifkan; kirim
 jadwal aktif ke perangkat. & Menulis \code{schedules} lalu mengirim
 \code{set_schedule}. \\
 Control & Pakan manual, permintaan state, ambang notifikasi pakan, ambang kualitas
-air, penyetelan jam, dan uji servo. & Menulis \code{commands} dan
+air (pH dan TDS), penyetelan jam, dan uji servo. & Menulis \code{commands} dan
 \code{feeding_logs}; mengubah ambang pakan, ambang kualitas air, dan zona waktu di
 \code{devices}. \\
 \bottomrule
@@ -171,12 +171,13 @@ Sebelum menulis notifikasi baru, aplikasi memeriksa apakah notifikasi sejenis ma
 terbuka, sehingga satu kondisi tidak menghasilkan ratusan baris
 (\figref{fig:web-seq-telemetry-alert}).
 
-Pesan telemetri yang sama juga dapat memuat pH dan kekeruhan. Keduanya disimpan pada
-baris telemetri yang sama dengan level pakan, lalu dievaluasi terhadap ambang
-\code{devices.ph_min}, \code{devices.ph_max}, dan
-\code{devices.turbidity_max_ntu}. pH di bawah batas bawah memicu notifikasi
-\code{ph_low}, pH di atas batas atas memicu \code{ph_high}, dan kekeruhan di atas
-batas memicu \code{turbidity_high}; nilai yang kembali normal menutup notifikasi
+Pesan telemetri yang sama juga dapat memuat pH dan TDS. Keduanya disimpan pada
+baris telemetri yang sama dengan level pakan: pH pada \code{ph} dan \code{ph_mv},
+TDS pada \code{tds_ppm} dan \code{tds_mv}. Platform lalu mengevaluasinya terhadap
+ambang \code{devices.ph_min}, \code{devices.ph_max}, dan
+\code{devices.tds_max_ppm}. pH di bawah batas bawah memicu notifikasi
+\code{ph_low}, pH di atas batas atas memicu \code{ph_high}, dan TDS di atas
+batas memicu \code{tds_high}; nilai yang kembali normal menutup notifikasi
 terbuka. Ambang ini hanya berada di platform dan tidak pernah dikirim ke perangkat:
 tidak ada perintah MQTT untuk sensor kualitas air, dan halaman Status serta Live
 menampilkannya sebagai pemantauan, bukan sebagai aktuasi. Nilai yang tidak ada di
@@ -184,7 +185,7 @@ payload berarti sensor tidak mengirim bacaan valid, sehingga dashboard menampilk
 tanda kosong dan tidak menganggapnya nol.
 
 \figureasset[\linewidth]{web-seq-telemetry-alert}{Urutan penanganan telemetri: perhitungan
-persentase, penyimpanan baris telemetri termasuk pH dan kekeruhan, lalu pembukaan atau
+persentase, penyimpanan baris telemetri termasuk pH dan TDS, lalu pembukaan atau
 penutupan notifikasi sesuai ambang.}{fig:web-seq-telemetry-alert}
 
 \subsection{Backup dan Restore Basis Data}

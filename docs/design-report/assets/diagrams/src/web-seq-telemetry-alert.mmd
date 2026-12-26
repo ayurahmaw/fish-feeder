@@ -10,7 +10,7 @@ sequenceDiagram
   participant DB as DB
 
   loop every 15000 ms
-    ESP->>B: publish telemetry, distance_cm, state idle, ph and turbidity_ntu
+    ESP->>B: publish telemetry, distance_cm, state idle, ph and tds_ppm
     B-->>W: telemetry feeder-64008c
     W->>W: append raw message to tail deque of 200
     Note over W: Live page reads the tail, no DB hit
@@ -18,7 +18,7 @@ sequenceDiagram
     H->>DB: ensure_device feeder-64008c
     DB-->>H: device row with calibration
     H->>H: compute_pct, full 3.0 cm and empty 17.0 cm
-    H->>DB: INSERT telemetry distance, feed_level_pct, ph, turbidity_ntu
+    H->>DB: INSERT telemetry distance, feed_level_pct, ph, tds_ppm
     H->>DB: touch_device online true
     H->>DB: resolve device_offline
     H->>H: evaluate_feed_alerts device and pct
@@ -37,7 +37,7 @@ sequenceDiagram
     else pct above threshold
       H->>DB: resolve feed_low and feed_empty
     end
-    H->>H: evaluate_water_alerts device, ph, turbidity_ntu
+    H->>H: evaluate_water_alerts device, ph, tds_ppm
     alt pH below ph_min
       H->>DB: resolve ph_high, insert ph_low warning when none open
     else pH above ph_max
@@ -45,10 +45,10 @@ sequenceDiagram
     else pH inside range
       H->>DB: resolve ph_low and ph_high
     end
-    alt turbidity above turbidity_max_ntu
-      H->>DB: insert turbidity_high warning when none open
-    else turbidity within limit
-      H->>DB: resolve turbidity_high
+    alt tds_ppm above tds_max_ppm
+      H->>DB: insert tds_high warning when none open
+    else TDS within limit
+      H->>DB: resolve tds_high
     end
-    H-->>W: log line distance, level, ph and ntu
+    H-->>W: log line distance, level, ph and tds
   end

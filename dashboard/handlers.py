@@ -91,8 +91,8 @@ def evaluate_feed_alerts(device: dict, pct):
         db.resolve_notifications(device["id"], ["feed_low", "feed_empty"])
 
 
-def evaluate_water_alerts(device: dict, ph, turbidity_ntu) -> None:
-    """pH / turbidity alerts. Thresholds live in `devices` and are never sent to
+def evaluate_water_alerts(device: dict, ph, tds_ppm) -> None:
+    """pH / TDS alerts. Thresholds live in `devices` and are never sent to
     the device — the water sensors are monitoring only."""
     if ph is not None:
         ph_min = _num_or_none(device.get("ph_min"))
@@ -122,26 +122,25 @@ def evaluate_water_alerts(device: dict, ph, turbidity_ntu) -> None:
         else:
             db.resolve_notifications(device["id"], ["ph_low", "ph_high"])
 
-    if turbidity_ntu is not None:
-        limit = _num_or_none(device.get("turbidity_max_ntu"))
-        if limit is not None and turbidity_ntu > limit:
-            if not db.has_open_notification(device["id"], "turbidity_high"):
+    if tds_ppm is not None:
+        limit = _num_or_none(device.get("tds_max_ppm"))
+        if limit is not None and tds_ppm > limit:
+            if not db.has_open_notification(device["id"], "tds_high"):
                 db.insert_notification(
                     device_id=device["id"],
-                    type_="turbidity_high",
+                    type_="tds_high",
                     severity="warning",
-                    title="Air terlalu keruh",
+                    title="TDS terlalu tinggi",
                     message=(
-                        f"Kekeruhan {turbidity_ntu:.1f} NTU melebihi batas "
-                        f"{limit:.0f} NTU."
+                        f"TDS {tds_ppm:.1f} ppm melebihi batas {limit:.0f} ppm."
                     ),
                 )
                 log(
-                    f"ALERT turbidity_high ({device['device_code']}) "
-                    f"NTU={turbidity_ntu:.1f}"
+                    f"ALERT tds_high ({device['device_code']}) "
+                    f"TDS={tds_ppm:.1f}ppm"
                 )
         else:
-            db.resolve_notifications(device["id"], ["turbidity_high"])
+            db.resolve_notifications(device["id"], ["tds_high"])
 
 
 def handle_telemetry(device_code: str, payload: dict) -> None:
@@ -166,10 +165,10 @@ def handle_telemetry(device_code: str, payload: dict) -> None:
 
     ph = _water_value(payload, "ph", "pH", low=0.0, high=14.0)
     ph_mv = _water_value(payload, "ph_mv", "phMv")
-    turbidity_ntu = _water_value(
-        payload, "turbidity_ntu", "turbidity", "ntu", low=0.0
+    tds_ppm = _water_value(
+        payload, "tds_ppm", "tds", "ppm", low=0.0, high=1000.0
     )
-    turbidity_mv = _water_value(payload, "turbidity_mv", "turbidityMv")
+    tds_mv = _water_value(payload, "tds_mv", "tdsMv")
 
     db.insert_telemetry(
         device_id=device["id"],
@@ -178,17 +177,17 @@ def handle_telemetry(device_code: str, payload: dict) -> None:
         state=state,
         ph=ph,
         ph_mv=ph_mv,
-        turbidity_ntu=turbidity_ntu,
-        turbidity_mv=turbidity_mv,
+        tds_ppm=tds_ppm,
+        tds_mv=tds_mv,
     )
     db.touch_device(device["id"], True)
     db.resolve_notifications(device["id"], ["device_offline"])
     evaluate_feed_alerts(device, feed_level_pct)
-    evaluate_water_alerts(device, ph, turbidity_ntu)
+    evaluate_water_alerts(device, ph, tds_ppm)
 
     log(
         f"telemetry {device_code}: distance={_fmt(distance_cm)}cm "
-        f"level={_fmt(feed_level_pct)}% ph={_fmt(ph)} ntu={_fmt(turbidity_ntu)} "
+        f"level={_fmt(feed_level_pct)}% ph={_fmt(ph)} tds={_fmt(tds_ppm)}ppm "
         f"state={state or '-'}"
     )
 

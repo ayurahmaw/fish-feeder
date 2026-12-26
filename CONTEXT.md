@@ -96,7 +96,7 @@ flowchart LR
 ### 4.2 Hardware Components
 - Mikrokontroler: ESP32
 - Sensor: Sensor Ultrasonik (Pengukur jarak ke permukaan pakan → dikonversi ke level/sisa pakan)
-- Sensor kualitas air (monitoring saja): probe pH DFRobot Gravity V2 (GPIO34) dan sensor turbidity analog 5 V (GPIO35, dengan pembagi 10 kΩ/20 kΩ)
+- Sensor kualitas air (monitoring saja): probe pH DFRobot Gravity V2 (GPIO34) dan sensor TDS analog (SEN0171) di GPIO35 (ADC1_CH7) — AOUT 0–2,3 V masuk langsung tanpa pembagi, catu 3,3–5,5 V; spesifikasi acuan modul TDS analog: rentang 0–1000 ppm, akurasi ±10% F.S. pada 25 °C, tanpa sensor suhu
 - Aktuator: Motor Servo (Membuka/menutup katup pakan)
 
 ### 4.3 Runtime Components (`dashboard/`)
@@ -120,8 +120,8 @@ flowchart LR
 Web Dashboard dibagi menjadi beberapa tab/halaman utama:
 
 #### A. Status / Live
-- **FR-01 Grafik Sensor Periodik:** Menampilkan persentase sisa pakan dari waktu ke waktu (tab Live), rentang 1/6/24 jam, serta grafik pH dan kekeruhan untuk rentang yang sama.
-- **FR-02 Tampilan Data Terakhir:** Menampilkan status terkini perangkat (Jarak sensor, Sisa pakan, pH, kekeruhan, State, Online) dengan auto-refresh tiap **2 detik**.
+- **FR-01 Grafik Sensor Periodik:** Menampilkan persentase sisa pakan dari waktu ke waktu (tab Live), rentang 1/6/24 jam, serta grafik pH dan TDS untuk rentang yang sama.
+- **FR-02 Tampilan Data Terakhir:** Menampilkan status terkini perangkat (Jarak sensor, Sisa pakan, pH, TDS, State, Online) dengan auto-refresh tiap **2 detik**.
 
 #### B. Kontrol
 - **FR-03 Pemberian Pakan Manual:** Tombol untuk mengeksekusi pemberian pakan saat itu juga — mengirim **command MQTT `type: "manual_feed"`** dengan `payload: {"portions": N}` (fungsi `startFeed(portions)` dieksekusi di sisi device).
@@ -136,7 +136,7 @@ Web Dashboard dibagi menjadi beberapa tab/halaman utama:
   - `feed_failed` — Pemberian pakan gagal.
   - `device_offline` — Perangkat *offline* (berdasarkan *Last Will and Testament* / LWT dari MQTT).
   - `ph_low` / `ph_high` — pH di luar ambang `devices.ph_min` / `ph_max`.
-  - `turbidity_high` — Kekeruhan melebihi `devices.turbidity_max_ntu`.
+  - `tds_high` — TDS melebihi `devices.tds_max_ppm` (label `TDS tinggi` / `High TDS`, judul `TDS terlalu tinggi`, pesan `TDS {ppm:.1f} ppm melebihi batas {limit:.0f} ppm.`).
   - Tersedia aksi "Baca" per notifikasi dan "Tandai semua dibaca".
 
 #### D. History (Riwayat)
@@ -145,15 +145,15 @@ Web Dashboard dibagi menjadi beberapa tab/halaman utama:
 
 #### E. Kualitas Air (monitoring, tanpa kontrol)
 - **FR-09 Monitoring pH:** Menampilkan nilai pH terakhir di Status, grafik riwayat di Live, dan menyimpan setiap sampel (termasuk `ph_mv`) ke tabel `telemetry`.
-- **FR-10 Monitoring Kekeruhan:** Sama seperti FR-09 untuk `turbidity_ntu` (NTU) dan `turbidity_mv`.
-- **FR-11 Alert Ambang Kualitas Air:** Mengatur `ph_min`, `ph_max`, dan `turbidity_max_ntu` dari dashboard (disimpan di `devices`, **tidak dikirim ke device**) dan menutup notifikasi secara otomatis saat nilai kembali normal.
+- **FR-10 Monitoring TDS:** Sama seperti FR-09 untuk `tds_ppm` (ppm) dan `tds_mv` (tegangan pin GPIO35 dalam mV). Label UI `TDS` dengan satuan `ppm`; nilai ditampilkan satu desimal lewat `fmt_tds` (`—` bila belum ada).
+- **FR-11 Alert Ambang Kualitas Air:** Mengatur `ph_min`, `ph_max`, dan `tds_max_ppm` (default 500 ppm, rentang input 0–1000, langkah 10) dari dashboard (disimpan di `devices`, **tidak dikirim ke device**) dan menutup notifikasi secara otomatis saat nilai kembali normal.
 
 ### 5.2 Tabel Fitur per Tab
 | Tab | Fitur | FR |
 |---|---|---|
-| Status | Sisa pakan · Jarak sensor · pH · Kekeruhan · State · Online · badge alert (habis/menipis/sehat, pH, NTU) | FR-02/09/10 |
-| Live | Grafik telemetry 1/6/24 jam (pakan, pH, NTU) · 200 pesan MQTT terakhir | FR-01/09/10 |
-| Alerts | feed_low · feed_empty · feed_failed · device_offline · ph_low · ph_high · turbidity_high · tandai dibaca | FR-07/11 |
+| Status | Sisa pakan · Jarak sensor · pH · TDS · State · Online · badge alert (habis/menipis/sehat, pH, TDS) | FR-02/09/10 |
+| Live | Grafik telemetry 1/6/24 jam (pakan, pH, TDS) · 200 pesan MQTT terakhir | FR-01/09/10 |
+| Alerts | feed_low · feed_empty · feed_failed · device_offline · ph_low · ph_high · tds_high · tandai dibaca | FR-07/11 |
 | History | Riwayat pakan 1/7/30 hari · level sebelum/sesudah · ringkasan sukses/gagal | FR-08 |
 | Schedules | Lihat/tambah jadwal · aktif–nonaktif · kirim `set_schedule` | FR-05 |
 | Control | `manual_feed` · `get_state` · `set_threshold` · `set_rtc` · `servo_test` · ambang kualitas air (lokal) | FR-03/04/06/11 |
@@ -170,26 +170,25 @@ Semua topik memakai format `<prefix>/<device_id>/<jenis>`. Prefix default di kod
 | Topik | Arah | Isi / Payload |
 |---|---|---|
 | `feeder/<device_id>/status` | device → platform | `online` / `offline` (string, **retained**; LWT saat device mati) |
-| `feeder/<device_id>/telemetry` | device → platform | JSON: `{device, state, distance_cm, feed_level_pct, ph, ph_mv, turbidity_ntu, turbidity_mv, ts}` |
+| `feeder/<device_id>/telemetry` | device → platform | JSON: `{device, state, distance_cm, feed_level_pct, ph, ph_mv, tds_ppm, tds_mv, ts}` |
 | `feeder/<device_id>/state` | device → platform | Snapshot state lengkap (jadwal, RTC, level pakan) |
 | `feeder/<device_id>/command` | platform → device | JSON: `{command_id, type, payload, timestamp}` |
 | `feeder/<device_id>/ack` | device → platform | JSON: `{command_id, result, message, ts}` — **wajib** untuk setiap command |
 
-- **Telemetry payload (target):** `{"device": "feeder01", "state": "idle", "distance_cm": 12.5, "feed_level_pct": 87, "ph": 7.02, "ph_mv": 1523, "turbidity_ntu": 18.4, "turbidity_mv": 3950, "ts": "2026-10-02T13:38:14Z"}`
+- **Telemetry payload (target):** `{"device": "feeder01", "state": "idle", "distance_cm": 12.5, "feed_level_pct": 87, "ph": 7.02, "ph_mv": 1523, "tds_ppm": 367.5, "tds_mv": 1000, "ts": "2026-10-02T13:38:14Z"}`
   - Persen sisa pakan dihitung **aplikasi** dari kalibrasi: `pct = (empty_cm − distance_cm) / (empty_cm − full_cm) × 100` (dibatasi 0–100). Aplikasi juga menerima `feed_level_pct` / `level` dari device bila firmware menghitung sendiri.
-  - `ph` (pH terkalibrasi) dan `ph_mv` (tegangan median probe) **opsional**: dihilangkan saat probe tidak valid. `turbidity_ntu` (kekeruhan) dan `turbidity_mv` (tegangan sisi sensor) juga **opsional**: dihilangkan saat tegangan pin di luar 150–3100 mV. Keempatnya **disimpan** di kolom `telemetry` dan dipakai untuk alert. Tidak ada pengukuran suhu.
-- **Command types:** `manual_feed`, `set_schedule`, `set_threshold`, `set_rtc`, `get_state`. **Tidak ada command untuk sensor kualitas air** — pH/turbidity murni monitoring.
+  - `ph` (pH terkalibrasi) dan `ph_mv` (tegangan median probe) **opsional**: dihilangkan saat probe tidak valid. `tds_ppm` (TDS hasil polinomial 25 °C × `TDS_CAL_FACTOR`, dibulatkan 1 desimal) dan `tds_mv` (tegangan pin GPIO35 dalam mV, tanpa penskalaan) juga **opsional**: dihilangkan saat tegangan pin di luar 0–2500 mV. Keempatnya **disimpan** di kolom `telemetry` dan dipakai untuk alert. Tidak ada pengukuran suhu; firmware mengasumsikan 25 °C (tanpa kompensasi suhu).
 - **Korelasi:** `command_id` di-echo persis di `ack`; tanpa ack dalam 30 detik → `timeout`.
 - Rincian lengkap kontrak device ada di **§10 Protokol Device**.
 
 ### 6.2 SQLite Database Tables (ringkas)
 - `commands`: log perintah keluar + korelasi ack (`pending → sent → success/failed/timeout`).
-- `devices`: status perangkat (online/offline) + kalibrasi sensor, threshold pakan, dan ambang kualitas air (`ph_min`, `ph_max`, `turbidity_max_ntu`).
+- `devices`: status perangkat (online/offline) + kalibrasi sensor, threshold pakan, dan ambang kualitas air (`ph_min`, `ph_max`, `tds_max_ppm` default 500).
 - `feeding_logs`: *history* pemberian pakan, porsi, waktu eksekusi.
-- `notifications`: log peringatan (habis, menipis, gagal, offline, pH rendah/tinggi, air keruh).
+- `notifications`: log peringatan (habis, menipis, gagal, offline, pH rendah/tinggi, TDS terlalu tinggi).
 - `schedules`: jam + porsi penjadwalan otomatis (berlaku tiap hari).
-- `telemetry`: *time-series* jarak/persentase sisa pakan + `ph`, `ph_mv`, `turbidity_ntu`, `turbidity_mv`.
-- **View `v_device_status`**: gabungan device + telemetry terbaru + flag `is_low`/`is_empty`/`is_ph_low`/`is_ph_high`/`is_turbidity_high`.
+- `telemetry`: *time-series* jarak/persentase sisa pakan + `ph`, `ph_mv`, `tds_ppm`, `tds_mv`.
+- **View `v_device_status`**: gabungan device + telemetry terbaru + flag `is_low`/`is_empty`/`is_ph_low`/`is_ph_high`/`is_tds_high`.
 - Skema kolom lengkap ada di **§11 Desain Database**.
 
 ---
@@ -206,7 +205,7 @@ Semua topik memakai format `<prefix>/<device_id>/<jenis>`. Prefix default di kod
    - Jika `set_schedule`, `set_threshold`, `set_rtc` -> simpan konfigurasi.
    - Jika `get_state` -> susun state lengkap.
    - Publish ACK (Acknowledgment) dengan `command_id` dan `result` — **untuk semua tipe, sukses maupun gagal**.
-6. Jika masuk periode pengiriman data sensor -> publish telemetry `{device, state, distance_cm, ph, turbidity_ntu}`.
+6. Jika masuk periode pengiriman data sensor -> publish telemetry `{device, state, distance_cm, ph, tds_ppm, tds_mv}`.
 7. Ulangi loop selama terhubung. Jika putus, broker menerbitkan LWT `offline`.
 
 ### 7.2 Website Flowchart (Streamlit)
@@ -252,7 +251,7 @@ Pengujian dan analisis didasarkan pada parameter teknis IT. Target di bawah adal
 4. **NFR-04 Akurasi Penjadwalan:** eksekusi jadwal menyimpang **≤ 60 detik** dari jam terjadwal.
 5. **NFR-05 Keamanan (constraint):** broker MQTT berjalan tanpa autentikasi dan tanpa TLS — hanya untuk jaringan lokal, bukan deployment publik.
 6. **NFR-06 Skala (constraint):** sistem divalidasi untuk **1 device** (`feeder01`); multi-device belum diuji.
-7. **NFR-07 Akurasi Sensor Kualitas Air:** pH dan NTU dihitung dari kalibrasi dua titik pada firmware; galat terhadap titik acuan dicatat pada sheet uji (`Data Uji Excel.xlsx`). Nilai NTU absolut baru sahih setelah titik B diukur.
+7. **NFR-07 Akurasi Sensor Kualitas Air:** pH dihitung dari kalibrasi tiga titik (buffer 4,01/6,86/9,18) pada firmware; TDS dihitung dengan polinomial 25 °C dikali `TDS_CAL_FACTOR` (default 1.0). Kalibrasi dan kecocokan model pH dicatat pada `Data Uji Excel.xlsx`, sheet `Kalibrasi pH` (10 bacaan per buffer, ambang error ≤ 0,1 pH / 2%); galat TDS dicatat pada sheet `TDS`: titik acuan 0/100/250/500 ppm ×3; batas lulus rata-rata error ≤ 10% dan galat absolut maksimum ≤ 100 ppm (0 ppm dinilai dari galat absolut); target respons 500 ppm ± 50 ppm dalam 120 s; stabil pada 10 bacaan berturut-turut.
 
 ---
 
@@ -298,8 +297,8 @@ Format target firmware (jarak mentah dari sensor ultrasonik — aplikasi yang me
   "feed_level_pct": 87,
   "ph": 7.02,
   "ph_mv": 1523,
-  "turbidity_ntu": 18.4,
-  "turbidity_mv": 3950,
+  "tds_ppm": 367.5,
+  "tds_mv": 1000,
   "ts": "2026-09-23T13:00:00Z"
 }
 ```
@@ -310,16 +309,17 @@ Format target firmware (jarak mentah dari sensor ultrasonik — aplikasi yang me
 | `state` | ya | `idle` / `feeding` / `error` |
 | `distance_cm` | target utama | jarak sensor ke permukaan pakan (cm). Persen dihitung aplikasi: `(empty_cm − distance) / (empty_cm − full_cm) × 100` |
 | `feed_level_pct` | alternatif | boleh menggantikan `distance_cm` jika firmware sudah hitung sendiri persen |
-| `ph` | opsional (pH) | pH hasil kalibrasi dua titik; dihilangkan bila probe invalid (< 100 mV atau > 3200 mV) |
+| `ph` | opsional (pH) | pH hasil kalibrasi tiga titik; dihilangkan bila probe invalid (< 100 mV atau > 3200 mV) |
 | `ph_mv` | opsional (pH) | tegangan median probe dalam mV; dihilangkan bersama `ph` |
-| `turbidity_ntu` | opsional (kekeruhan) | NTU hasil kalibrasi dua titik; dihilangkan bila tegangan pin di luar 150–3100 mV |
-| `turbidity_mv` | opsional (kekeruhan) | tegangan **sisi sensor** (pin mV × 1.5, sudah lepas pembagi); dihilangkan bersama `turbidity_ntu` |
+| `tds_ppm` | opsional (TDS) | ppm hasil polinomial 25 °C × `TDS_CAL_FACTOR`, dibatasi 0–1000 ppm, dibulatkan 1 desimal; dihilangkan bila tegangan pin di luar 0–2500 mV |
+| `tds_mv` | opsional (TDS) | tegangan **pin GPIO35** dalam mV (tanpa penskalaan/pembagi); dihilangkan bersama `tds_ppm` |
 | `ts` | opsional | ISO-8601; DB pakai waktu terima jika tidak ada |
 
 Catatan: keempat nilai disimpan di `telemetry` dan dievaluasi terhadap ambang pada baris
 `devices`. Ambang tidak pernah dikirim ke device; tidak ada command MQTT untuk sensor air.
 
-Aplikasi juga menerima format lama `{ "level": 50 }` (Node-RED) — kompatibel.
+Aplikasi juga menerima alias `tds` / `ppm` untuk `tds_ppm` (batas 0–1000) dan `tdsMv` untuk
+`tds_mv`. Format lama `{ "level": 50 }` (Node-RED) tetap kompatibel.
 
 ### 10.3 Payload Command (platform → device, device SUBSCRIBE)
 ```json
@@ -363,7 +363,7 @@ Aturan:
 - [ ] **Abaikan pesan yang topic-nya bukan `feeder/feeder01/command`** (lihat catatan §10.1)
 - [ ] Publish telemetry periodik dengan `distance_cm`
 - [ ] Publish `ph`/`ph_mv` dari probe pH (opsional, dihilangkan saat probe invalid)
-- [ ] Publish `turbidity_ntu`/`turbidity_mv` dari sensor turbidity di balik pembagi 10 kΩ/20 kΩ (opsional, dihilangkan saat pin invalid)
+- [ ] Publish `tds_ppm`/`tds_mv` dari sensor TDS analog (SEN0171) di GPIO35 — AOUT 0–2,3 V langsung tanpa pembagi (opsional, dihilangkan saat pin invalid di luar 0–2500 mV)
 - [ ] **Echo `command_id`** di setiap ack, kirim untuk sukses MAUPUN gagal
 - [ ] State `feeding` saat motor jalan
 - [ ] Reconnect otomatis + publish birth ulang saat sambungan kembali
@@ -425,7 +425,7 @@ Saat ini hanya satu event: jadwal harian yang dieksekusi firmware (platform tida
 | `sensor_empty_cm` | REAL | Jarak sensor saat hopper **kosong** (kalibrasi) |
 | `low_feed_threshold_pct` | INTEGER | **Ambang notifikasi pakan menipis (%)** — default 20 |
 | `ph_min` / `ph_max` | REAL | **Ambang pH** untuk notifikasi kualitas air — default 6.5 / 8.0 |
-| `turbidity_max_ntu` | REAL | **Ambang kekeruhan** — default 50 NTU |
+| `tds_max_ppm` | REAL NOT NULL DEFAULT 500.0 | **Ambang TDS** (ppm) untuk notifikasi `tds_high` |
 | `is_online` | INTEGER 0/1 | Dari topik `status` (LWT/birth) |
 | `last_seen_at` | TEXT NULL | Terakhir telemetry/status diterima |
 | `created_at` / `updated_at` | TEXT | Diisi kode (SQLite tidak punya `ON UPDATE`) |
@@ -441,13 +441,14 @@ Constraint: `CHECK (sensor_full_cm < sensor_empty_cm)`.
 | `state` | TEXT NULL | `idle` / `feeding` / `error` |
 | `ph` | REAL NULL | pH terkalibrasi dari probe |
 | `ph_mv` | REAL NULL | Tegangan median probe pH (mV) |
-| `turbidity_ntu` | REAL NULL | Kekeruhan terkalibrasi (NTU) |
-| `turbidity_mv` | REAL NULL | Tegangan sisi sensor turbidity (mV) |
+| `tds_ppm` | REAL NULL | TDS terkalibrasi (ppm), median 5 sampel pada asumsi 25 °C |
+| `tds_mv` | REAL NULL | Tegangan pin GPIO35 (mV, tanpa penskalaan) |
 | `recorded_at` | TEXT | Waktu masuk (default `strftime(...)`) |
 Index: `(device_id, recorded_at)`.
 
-Catatan: migrasi `db.init_db()` menambahkan kolom ini ke basis data lama, membangun ulang tabel
-`notifications` agar menerima tipe baru, lalu membuat ulang view `v_device_status`.
+Catatan: migrasi `db.init_db()` bersifat idempoten untuk basis data lama: menambahkan kolom baru,
+membangun ulang tabel `notifications` (baris tipe kualitas air lama dipetakan ke `tds_high`),
+membuat ulang view `v_device_status`, lalu menghapus kolom kualitas air lama.
 
 **`schedules`** — jadwal pakan, berlaku tiap hari (FR-05)
 | Kolom | Tipe | Keterangan |
@@ -497,7 +498,7 @@ Index: `(device_id, requested_at)`, `(status)`.
 |---|---|---|
 | `id` | INTEGER PK AI | |
 | `device_id` | FK → devices | |
-| `type` | TEXT + CHECK | `feed_low`, `feed_empty`, `feed_failed`, `device_offline`, `ph_low`, `ph_high`, `turbidity_high` |
+| `type` | TEXT + CHECK | `feed_low`, `feed_empty`, `feed_failed`, `device_offline`, `ph_low`, `ph_high`, `tds_high` |
 | `severity` | TEXT + CHECK | `info` / `warning` / `critical` |
 | `title` | TEXT NULL | |
 | `message` | TEXT | |
@@ -511,21 +512,21 @@ Index: `(device_id, is_read, created_at)`.
 ### 11.3 View `v_device_status`
 Gabungan device + telemetry terbaru (window function `ROW_NUMBER`) + flag status:
 - `feed_level_pct` — **persentase sisa pakan** (FR-01)
-- `ph`, `ph_mv`, `turbidity_ntu`, `turbidity_mv` — nilai kualitas air terbaru (FR-09/10)
-- `ph_min`, `ph_max`, `turbidity_max_ntu` — ambang dari `devices`
+- `ph`, `ph_mv`, `tds_ppm`, `tds_mv` — nilai kualitas air terbaru (FR-09/10)
+- `ph_min`, `ph_max`, `tds_max_ppm` — ambang dari `devices`
 - `is_empty` — 1 jika persen ≤ 0 (pakan habis)
 - `is_low` — 1 jika 0 < persen ≤ `low_feed_threshold_pct` (pakan menipis)
-- `is_ph_low` / `is_ph_high` / `is_turbidity_high` — 1 bila nilai air melewati ambang; 0 bila belum ada bacaan
+- `is_ph_low` / `is_ph_high` / `is_tds_high` — 1 bila nilai air melewati ambang; 0 bila belum ada bacaan
 
 ### 11.4 Seed Data Awal
 - Device `feeder01` — "Feeder Kolam 1", kalibrasi `full=3 cm`, `empty=17 cm`, threshold 20%,
-  ambang kualitas air `pH 6.5–8.0` dan `50 NTU`
+  ambang kualitas air `pH 6.5–8.0` dan `TDS 500 ppm`
 - 2 jadwal contoh: **Pakan Pagi 07:00** (2 porsi), **Pakan Sore 17:00** (2 porsi)
 
 ### 11.5 Alur Integrasi Aplikasi (MQTT → DB)
 | Pesan MQTT | Aksi DB |
 |---|---|
-| `telemetry` masuk | INSERT `telemetry` (+ pH/NTU) + UPDATE `devices.last_seen_at` → evaluasi ambang pakan **dan** ambang kualitas air → INSERT `notifications` bila perlu |
+| `telemetry` masuk | INSERT `telemetry` (+ pH/TDS) + UPDATE `devices.last_seen_at` → evaluasi ambang pakan **dan** ambang kualitas air → INSERT `notifications` bila perlu |
 | `status` online/offline | UPDATE `devices.is_online` (+ notif `device_offline` saat offline, tutup saat online) |
 | Command dikirim | INSERT `commands` (`sent` setelah publish); jika `manual_feed` juga INSERT `feeding_logs` (`pending`) |
 | `ack` masuk | UPDATE `commands` + `feeding_logs` berdasarkan `command_id`; gagal → INSERT notif `feed_failed` |
@@ -811,7 +812,7 @@ flowchart TD
   E0 -- "tidak" --> E2{"pct <= threshold?"}
   E2 -- "ya" --> E3["resolve feed_empty<br/>insert feed_low bila belum ada"]
   E2 -- "tidak" --> E4["resolve feed_low + feed_empty"]
-  E4 --> WV["evaluate_water_alerts(ph, turbidity_ntu)"]
+  E4 --> WV["evaluate_water_alerts(ph, tds_ppm)"]
   E1 --> WV
   E3 --> WV
   WV --> W0{"ph < ph_min?"}
@@ -819,11 +820,11 @@ flowchart TD
   W0 -- "tidak" --> W2{"ph > ph_max?"}
   W2 -- "ya" --> W3["resolve ph_low<br/>insert ph_high bila belum ada"]
   W2 -- "tidak" --> W4["resolve ph_low + ph_high"]
-  W1 --> W5{"ntu > turbidity_max_ntu?"}
+  W1 --> W5{"tds_ppm > tds_max_ppm?"}
   W3 --> W5
   W4 --> W5
-  W5 -- "ya" --> W6["insert turbidity_high bila belum ada"]
-  W5 -- "tidak" --> W7["resolve turbidity_high"]
+  W5 -- "ya" --> W6["insert tds_high bila belum ada"]
+  W5 -- "tidak" --> W7["resolve tds_high"]
 ```
 
 ---
@@ -845,7 +846,7 @@ sequenceDiagram
     D->>B: SUBSCRIBE feeder/feeder01/command
 
     loop tiap 10-30 detik
-        D->>B: PUBLISH telemetry {distance_cm, state, ph, turbidity_ntu}
+        D->>B: PUBLISH telemetry {distance_cm, state, ph, tds_ppm}
         B-->>P: telemetry
         P->>DB: INSERT telemetry + hitung persen (kalibrasi)
         alt persen <= threshold
@@ -853,8 +854,8 @@ sequenceDiagram
         else persen sehat
             P->>DB: tutup alert feed_low/feed_empty yang terbuka
         end
-        alt pH di luar ph_min..ph_max atau NTU > batas
-            P->>DB: INSERT notifications ph_low/ph_high/turbidity_high (anti-spam)
+        alt pH di luar ph_min..ph_max atau TDS > tds_max_ppm
+            P->>DB: INSERT notifications ph_low/ph_high/tds_high (anti-spam)
         else kualitas air normal
             P->>DB: tutup alert kualitas air yang terbuka
         end
@@ -1141,7 +1142,7 @@ sequenceDiagram
     participant W as Worker
     participant DB as SQLite
     participant U as User
-    D->>B: PUBLISH telemetry {distance_cm, ph, turbidity_ntu}
+    D->>B: PUBLISH telemetry {distance_cm, ph, tds_ppm}
     B-->>W: telemetry
     W->>DB: INSERT telemetry (+ hitung % dari kalibrasi)
     alt pct <= 0
@@ -1156,10 +1157,10 @@ sequenceDiagram
     else pH normal
         W->>DB: resolve ph_low + ph_high
     end
-    alt turbidity_ntu > turbidity_max_ntu
-        W->>DB: INSERT turbidity_high (bila belum ada)
-    else NTU normal
-        W->>DB: resolve turbidity_high
+    alt tds_ppm > tds_max_ppm
+        W->>DB: INSERT tds_high (bila belum ada)
+    else TDS normal
+        W->>DB: resolve tds_high
     end
     Note over U,DB: User melihat hasilnya di tab Status/Live/Alerts
 ```
@@ -1214,15 +1215,15 @@ sequenceDiagram
 | FR-07 | Keempat tipe notifikasi muncul; anti-spam (tidak berulang tiap telemetry); bisa ditandai dibaca | S4 / S16 / S15 |
 | FR-08 | Tabel riwayat + ringkasan sukses/gagal tampil untuk 1/7/30 hari | S5 |
 | FR-09 | Nilai pH terakhir tampil di Status dan grafiknya di Live; setiap sampel tersimpan di `telemetry` | Visual + query DB (S2/S3/S16) |
-| FR-10 | Nilai NTU terakhir tampil di Status dan grafiknya di Live; setiap sampel tersimpan | Visual + query DB (S2/S3/S16) |
-| FR-11 | `ph_low`/`ph_high`/`turbidity_high` muncul saat melewati ambang dan tertutup saat normal; ambang bisa diubah dari Control | S4/S16 |
+| FR-10 | Nilai TDS terakhir tampil di Status dan grafiknya di Live; setiap sampel tersimpan | Visual + query DB (S2/S3/S16) |
+| FR-11 | `ph_low`/`ph_high`/`tds_high` muncul saat melewati ambang dan tertutup saat normal; ambang bisa diubah dari Control (input TDS 0–1000 ppm, default 500, langkah 10) | S4/S16 |
 | NFR-01 | Tidak ada pesan hilang pada rantai device→MQTT→DB→Web | Uji transmisi berulang (S14–S16) |
 | NFR-02 | Round-trip manual feed ≤ 2 s; command tanpa ack → `timeout` pada 30 s | Ukur waktu (S8 / S10) |
 | NFR-03 | Deviasi persen sisa pakan ≤ 5% vs pengukuran manual | Bandingkan nilai (S16) |
 | NFR-04 | Eksekusi jadwal menyimpang ≤ 60 s dari jam terjadwal | Catat waktu eksekusi device (firmware) |
 | NFR-05 | Broker berjalan tanpa auth/TLS; hanya di jaringan lokal | Konfigurasi (A2) |
 | NFR-06 | Sistem valid untuk 1 device `feeder01` | Konfigurasi (A4) |
-| NFR-07 | Galat konversi pH/NTU terhadap titik kalibrasi tercatat di sheet uji | Bandingkan nilai (`Data Uji Excel.xlsx`) |
+| NFR-07 | Galat konversi pH dan TDS terhadap titik kalibrasi tercatat di sheet uji (`TDS`: 0/100/250/500 ppm ×3; rata-rata error ≤ 10%, galat absolut maks ≤ 100 ppm, respons 500 ppm ± 50 ppm/120 s, stabil 10 bacaan) | Bandingkan nilai (`Data Uji Excel.xlsx`) |
 
 ## 15. MATRIKS TRACEABILITY
 | Req | Fitur / Kebutuhan | Skenario | Implementasi (berkas) | Dokumen sumber |
@@ -1235,7 +1236,7 @@ sequenceDiagram
 | FR-06 | Threshold | S11 | `app.py::render_control`, `db.py::set_low_feed_threshold`, `commands.py` | DASHBOARD_FLOWCHART §9 |
 | FR-07 | Alerts/notifikasi | S4 / S9 / S15 / S16 | `app.py::render_alerts`, `handlers.py`, `db.py` (notifications) | DATABASE_PLAN §3.6 |
 | FR-08 | History | S5 | `app.py::render_history`, `db.py::list_feeding_logs` | DASHBOARD_FLOWCHART §7 |
-| FR-09/10 | Monitoring pH & kekeruhan | S2 / S3 / S16 | `app_pages/status.py`, `app_pages/live.py`, `ui.py::water_charts`, `handlers.py::handle_telemetry`, `db.py::telemetry_series` | — |
+| FR-09/10 | Monitoring pH & TDS | S2 / S3 / S16 | `app_pages/status.py`, `app_pages/live.py`, `ui.py::water_charts` / `ui.py::fmt_tds`, `handlers.py::handle_telemetry`, `db.py::telemetry_series` | — |
 | FR-11 | Alert kualitas air + ambang lokal | S4 / S16 | `handlers.py::evaluate_water_alerts`, `app_pages/control.py`, `db.py::set_water_thresholds`, `schema.sql` | — |
 | NFR-01 | Keandalan | S14–S16 | `mqtt.py`, `handlers.py`, `db.py` | — |
 | NFR-02 | Latensi & timeout | S8 / S10 | `runtime.py` (sweeper), `config.COMMAND_TIMEOUT_SEC` | DATABASE_PLAN §7 |
@@ -1243,7 +1244,7 @@ sequenceDiagram
 | NFR-04 | Akurasi penjadwalan | — | firmware `checkLocalSchedule()` | FLOWCHART_PER_INSTANCE A1 |
 | NFR-05 | Keamanan (constraint) | A2 | `broker.py` (anonymous) | MQTT_FOUNDATION_PLAN |
 | NFR-06 | Skala (constraint) | A4 | seed `feeder01` | schema.sql §8 |
-| NFR-07 | Akurasi kualitas air | — | `firmware/esp32_feeder/hw.cpp` (`phFromMv`, `ntuFromMv`), `config.h` | — |
+| NFR-07 | Akurasi kualitas air | — | `firmware/esp32_feeder` (`measureTds`, polinomial TDS 25 °C), `config.h` (`TDS_CAL_FACTOR`, `TDS_*`), `hw.cpp` (`phFromMv`) | — |
 
 ---
 
@@ -1262,7 +1263,7 @@ sequenceDiagram
 - Firmware device **wajib** meng-ACK semua tipe command (§10.5).
 - Runtime: Python 3.14 + Pipenv (aplikasi), Node **v22** (`sim.js`).
 - `sim.js` saat ini hanya meng-ACK `manual_feed` (+ `ping`); tipe lain akan `timeout` sampai firmware ESP32 menggantikannya.
-- Kalibrasi pH memakai hasil uji buffer 2026-12-07; titik B turbidity (`TURB_CAL_NTU_B`) masih placeholder sampai sheet Turbidity diisi.
+- Kalibrasi pH tiga titik (buffer nominal 4,01/6,86/9,18; pH referensi meter 4,00/6,85/9,09 pada buffer 9,18 baru) memakai hasil capture 2026-12-26 di sheet `Kalibrasi pH` (`Data Uji Excel.xlsx`); status kecocokan model KONSISTEN. TDS memakai polinomial 25 °C dengan faktor koreksi satu titik `TDS_CAL_FACTOR` (default 1.0); kalibrasi ulang mengikuti sheet `TDS` (`Data Uji Excel.xlsx`).
 
 ## 18. RISKS & MITIGATIONS
 | Risiko | Mitigasi |
@@ -1273,9 +1274,9 @@ sequenceDiagram
 | `sim.js` tidak meng-ACK `set_schedule`/`set_threshold`/`set_rtc`/`get_state` | Diketahui & didokumentasikan; firmware ESP32 harus meng-ACK semua tipe. |
 | Ketergantungan instalasi eksternal (brew/mosquitto) pernah terblokir | Broker tertanam (amqtt) menghilangkan ketergantungan pada service eksternal. |
 | Kehilangan data saat reset | Data uji dapat dibuat ulang dari seed `database/schema.sql`. |
-| NTU absolut belum terverifikasi (titik B placeholder) | Tren tetap terpakai untuk demo; nilai absolut diverifikasi lewat sheet Turbidity dan diganti di `config.h` + `facts.tex`. |
-| Lonjakan arus servo mengganggu ADC | Model servo state machine + bypass 100 nF di modul; pembacaan pH/turbidity memakai median 5 sampel. |
-| DB lama tanpa kolom air | `db.init_db()` menambah kolom, membangun ulang `notifications`, dan membuat ulang view secara idempoten. |
+| Akurasi TDS ±10% F.S. dan tanpa kompensasi suhu (firmware asumsi 25 °C) | Nilai absolut diverifikasi lewat sheet `TDS` (0/100/250/500 ppm ×3) dan dikoreksi dengan `TDS_CAL_FACTOR` di `config.h`; tren tetap terpakai untuk demo. |
+| Lonjakan arus servo mengganggu ADC | Model servo state machine + bypass 100 nF di modul; pembacaan pH/TDS memakai median 5 sampel. |
+| DB lama tanpa kolom air | `db.init_db()` menambah kolom, membangun ulang `notifications`, dan membuat ulang view secara idempoten (kolom dan tipe lama dibersihkan). |
 
 ## 19. OPERASIONAL (STARTUP, VERIFIKASI, CHEATSHEET)
 
@@ -1343,7 +1344,7 @@ Catatan: `-F` mendukung `%I %U %t %p %j %q %r %l` (bukan `%H/%M/%S`); `-R` melew
 | Kegiatan | Perintah |
 |---|---|
 | Ubah threshold alert | `sqlite3 dashboard/feeder.db "UPDATE devices SET low_feed_threshold_pct = 25 WHERE device_code = 'feeder01';"` |
-| Ubah ambang kualitas air | `sqlite3 dashboard/feeder.db "UPDATE devices SET ph_min = 6.5, ph_max = 8.0, turbidity_max_ntu = 50 WHERE device_code = 'feeder01';"` |
+| Ubah ambang kualitas air | `sqlite3 dashboard/feeder.db "UPDATE devices SET ph_min = 6.5, ph_max = 8.0, tds_max_ppm = 500 WHERE device_code = 'feeder01';"` |
 | Kalibrasi sensor | `sqlite3 dashboard/feeder.db "UPDATE devices SET sensor_full_cm = 4.00, sensor_empty_cm = 20.00 WHERE device_code = 'feeder01';"` |
 | Tambah jadwal | `sqlite3 dashboard/feeder.db "INSERT INTO schedules (device_id, name, feed_time, portions) SELECT id, 'Pakan Malam', '21:00:00', 1 FROM devices WHERE device_code = 'feeder01';"` |
 | Ubah port / broker eksternal | `dashboard/.env` → `EMBED_BROKER`, `BROKER_BIND`, `MQTT_URL` |
@@ -1405,9 +1406,11 @@ Catatan:
 | **LWT** | *Last Will and Testament* — pesan `offline` yang dipublish broker otomatis saat device mati. |
 | **command_id** | ID unik command, di-echo di ack untuk korelasi. |
 | **ack** | Balasan device atas sebuah command (sukses/gagal). |
-| **Telemetry** | Data berkala dari device (jarak sensor, state, pH, kekeruhan). |
-| **NTU** | *Nephelometric Turbidity Unit* — satuan kekeruhan hasil kalibrasi dua titik pada firmware. |
-| **Turbidity** | Kekeruhan air dari modul analog 5 V; makin keruh, makin rendah tegangannya. |
+| **Telemetry** | Data berkala dari device (jarak sensor, state, pH, TDS). |
+| **TDS** | *Total Dissolved Solids* — padatan terlarut total air, diukur `sensor TDS analog (SEN0171)` di GPIO35; satuan ppm. |
+| **ppm** | *Parts per million* (mg/L) — satuan TDS; hasil polinomial 25 °C dikali `TDS_CAL_FACTOR`, dibatasi 0–1000 ppm. |
+| **sensor TDS analog (SEN0171)** | Modul TDS analog 3,3–5,5 V, AOUT 0–2,3 V (0–1000 ppm, ±10% F.S. pada 25 °C, tanpa sensor suhu) yang masuk langsung ke GPIO35 (ADC1_CH7) tanpa pembagi tegangan. |
+| **TDS_CAL_FACTOR** | Faktor koreksi satu titik TDS di `config.h` (default 1.0 = polinomial apa adanya). |
 | **State** | Snapshot kondisi lengkap device (jadwal, RTC, level pakan) dari topik `state`. |
 | **Portion** | Satuan porsi pakan yang diberikan servo. |
 | **Hopper** | Wadah/penampung pakan yang diukur levelnya oleh sensor ultrasonik. |

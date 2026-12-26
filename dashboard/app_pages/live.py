@@ -30,7 +30,7 @@ def render() -> None:
     threshold = float(status.get("low_feed_threshold_pct") or 20)
     ph_min = float(status.get("ph_min") or 6.5)
     ph_max = float(status.get("ph_max") or 8.0)
-    ntu_max = float(status.get("turbidity_max_ntu") or 50)
+    tds_max = float(status.get("tds_max_ppm") or 500)
 
     with st.container(border=True):
         head_left, head_right = st.columns([3, 2], vertical_alignment="center")
@@ -55,14 +55,14 @@ def render() -> None:
             frame["feed_level_pct"] = pd.to_numeric(
                 frame["feed_level_pct"], errors="coerce"
             )
-            for column in ("ph", "turbidity_ntu"):
+            for column in ("ph", "tds_ppm"):
                 if column in frame.columns:
                     frame[column] = pd.to_numeric(frame[column], errors="coerce")
             frame = frame.dropna(subset=["feed_level_pct"])
 
         latest = frame.iloc[-1] if not frame.empty else None
         last_ph = _last_valid(frame, "ph")
-        last_ntu = _last_valid(frame, "turbidity_ntu")
+        last_tds = _last_valid(frame, "tds_ppm")
         first_col, second_col, third_col, fourth_col, fifth_col = st.columns(
             [1, 1, 1, 1, 1], vertical_alignment="bottom"
         )
@@ -75,7 +75,7 @@ def render() -> None:
             f"{ui.num(latest['distance_cm'])} cm" if latest is not None else "—",
         )
         third_col.metric(t("ph"), ui.fmt_ph(last_ph))
-        fourth_col.metric(t("turbidity"), f"{ui.fmt_ntu(last_ntu)} NTU")
+        fourth_col.metric(t("tds"), f"{ui.fmt_tds(last_tds)} ppm")
         with fifth_col:
             with st.container(horizontal=True, horizontal_alignment="right"):
                 ui.badge(t("refresh_2s"), "healthy")
@@ -100,7 +100,7 @@ def render() -> None:
         if latest is None:
             ui.empty_state("water", t("water_quality"), t("no_telemetry_range"))
         else:
-            ui.water_charts(frame, ph_min, ph_max, ntu_max)
+            ui.water_charts(frame, ph_min, ph_max, tds_max)
 
     with st.container(border=True):
         head_left, head_right = st.columns([3, 3], vertical_alignment="center")

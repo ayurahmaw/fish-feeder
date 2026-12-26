@@ -39,7 +39,7 @@
   {\scriptsize WiFi STA, id from MAC, buffer 1024 B, keepalive 60 s}};
 \node[setup, text width=6.15cm] (s5) at (3.30, -6.65) {%
   \textbf{\textcolor{accent}{5}}\enspace LCD splash 3000 ms\\
-  \textbf{\textcolor{accent}{6}}\enspace first pH, turbidity and distance measurements};
+  \textbf{\textcolor{accent}{6}}\enspace first pH, TDS and distance measurements};
 
 \draw[flow] (s1) -- (s2);
 \draw[flow] (s2) -- (s3);
@@ -62,9 +62,9 @@
   {\scriptsize one gate phase per pass; measure distance every 2000 ms}};
 \node[loop, text width=7.55cm] (l4) at (12.10, -6.15) {%
   \textbf{\textcolor{accent}{6}}\enspace\textbf{\texttt{phTick()}}\qquad
-  \textbf{\textcolor{accent}{7}}\enspace\textbf{\texttt{turbTick()}}\\[1pt]
-  {\scriptsize pH every 3000 ms; turbidity behind the 10k/20k divider, also
-   every 3000 ms; each keeps a median of five samples}};
+  \textbf{\textcolor{accent}{7}}\enspace\textbf{\texttt{tdsTick()}}\\[1pt]
+  {\scriptsize pH every 3000 ms; TDS on GPIO35 (0--2.3\,V, no divider)
+   every 3000 ms; median of five samples}};
 \node[loop, text width=7.55cm] (l5) at (12.10, -7.90) {%
   \textbf{\textcolor{accent}{8}}\enspace\textbf{\texttt{scheduleTick()}}\qquad
   \textbf{\textcolor{accent}{9}}\enspace\textbf{\texttt{telemetryTick()}}\\[1pt]

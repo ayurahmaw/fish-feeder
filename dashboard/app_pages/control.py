@@ -168,7 +168,7 @@ with st.container(border=True):
     st.markdown("### :material/water:")
     st.subheader(t("water_thresholds"))
     st.caption(t("water_thresholds_sub"))
-    ph_min_col, ph_max_col, ntu_col = st.columns(3)
+    ph_min_col, ph_max_col, tds_col = st.columns(3)
     with ph_min_col:
         water_ph_min = st.number_input(
             t("ph_min"),
@@ -189,15 +189,15 @@ with st.container(border=True):
             format="%.1f",
             key=f"water_ph_max_{device['id']}",
         )
-    with ntu_col:
-        water_ntu_max = st.number_input(
-            t("ntu_max_label"),
+    with tds_col:
+        water_tds_max = st.number_input(
+            t("tds_max_label"),
             min_value=0.0,
-            max_value=3000.0,
-            value=float(status.get("turbidity_max_ntu") or 50.0),
-            step=5.0,
-            format="%.1f",
-            key=f"water_ntu_max_{device['id']}",
+            max_value=1000.0,
+            value=float(status.get("tds_max_ppm") or 500.0),
+            step=10.0,
+            format="%.0f",
+            key=f"water_tds_max_{device['id']}",
         )
     if water_ph_min >= water_ph_max:
         st.error(t("ph_range_invalid"))
@@ -210,7 +210,7 @@ with st.container(border=True):
             device["id"],
             ph_min=float(water_ph_min),
             ph_max=float(water_ph_max),
-            turbidity_max_ntu=float(water_ntu_max),
+            tds_max_ppm=float(water_tds_max),
         )
         data.clear_reads()
         ui.toast_after_rerun(t("water_thresholds_saved"))

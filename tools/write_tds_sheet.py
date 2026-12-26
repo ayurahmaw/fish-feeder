@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
-"""Tambah/ganti sheet "Turbidity" pada Data Uji Excel tanpa menyentuh sheet lain.
+"""Tambah/ganti sheet "TDS" pada Data Uji Excel tanpa mengubah sheet lain.
 
 Jalankan dari mana saja:
-    python3 tools/write_turbidity_sheet.py [path-workbook]
+    python3 tools/write_tds_sheet.py [path-workbook]
 
 Sel kuning = diisi manual saat pengujian, sel hijau = formula.
 """
@@ -29,6 +29,8 @@ BORDER = Border(left=THIN, right=THIN, top=THIN, bottom=THIN)
 
 CAL_A = 17  # baris titik kalibrasi A (air jernih)
 CAL_B = 18  # baris titik kalibrasi B (sampel referensi)
+CAL_VERIFY = 19  # baris titik verifikasi
+CAL_FACTOR = 20  # baris faktor koreksi
 ACC_FIRST = 24  # baris pertama uji akurasi (23 = header)
 ACC_COUNT = 12
 ACC_LAST = ACC_FIRST + ACC_COUNT - 1
@@ -88,6 +90,12 @@ def calc(ws, row: int, col: int, value, fmt: str = "0.00", bold: bool = False):
     return cell
 
 
+def poly(mv_ref: str) -> str:
+    """Rumus polinomial TDS 25 °C dengan mV/1000 dan faktor koreksi $C$20."""
+    v = f"({mv_ref}/1000)"
+    return f"(133.42*{v}^3-255.86*{v}^2+857.39*{v})*0.5*$C${CAL_FACTOR}"
+
+
 def build(ws) -> None:
     widths = {"A": 18, "B": 18, "C": 20, "D": 20, "E": 18, "F": 16, "G": 14, "H": 28}
     for col, width in widths.items():
@@ -95,7 +103,7 @@ def build(ws) -> None:
 
     ws.merge_cells("A1:H1")
     title = ws["A1"]
-    title.value = "LAPORAN PENGUJIAN SENSOR TURBIDITY — Modul Analog 5 V (SEN0189)"
+    title.value = "LAPORAN PENGUJIAN SENSOR TDS — Modul Analog 3,3–5,5 V (SEN0171)"
     title.font = Font(bold=True, size=14, color=WHITE)
     title.fill = fill(DARK)
     title.alignment = Alignment(horizontal="center", vertical="center")
@@ -104,8 +112,8 @@ def build(ws) -> None:
     ws.merge_cells("A2:H2")
     sub = ws["A2"]
     sub.value = (
-        "ESP32-WROOM-32 • Pin ADC GPIO35 • Pembagi 10 kΩ / 20 kΩ • "
-        "Kalibrasi dua titik (air jernih + sampel referensi)"
+        "ESP32-WROOM-32 • Pin ADC GPIO35 • Tanpa pembagi (AOUT 0–2,3 V) • "
+        "Konversi polinomial + faktor koreksi"
     )
     sub.font = Font(italic=True, size=9)
     sub.alignment = Alignment(horizontal="center", vertical="center")
@@ -121,96 +129,103 @@ def build(ws) -> None:
     put(ws, 6, 2, fmt="HH:MM")
     put(ws, 6, 3)
     put(ws, 6, 4, "1.0.0")
-    put(ws, 6, 5, "Turbidity analog 5 V (SEN0189-compatible)")
+    put(ws, 6, 5, "TDS analog (SEN0171)")
     put(ws, 6, 6, "GPIO35")
-    put(ws, 6, 7, "10 kΩ / 20 kΩ")
+    put(ws, 6, 7, "Tidak ada")
     put(ws, 6, 8)
     ws.row_dimensions[6].height = 30
 
-    # B. Wiring / pembagi --------------------------------------------------
-    section(ws, 8, "B. PEMBAGI TEGANGAN (WAJIB: AOUT 0–4,5 V → PIN ≤ 3,3 V)")
+    # B. Rentang kelistrikan ----------------------------------------------
+    section(ws, 8, "B. RENTANG KELUARAN & ADC (TANPA PEMBAGI: AOUT 0–2,3 V → GPIO35)")
     headers(ws, 9, ["Parameter", "Nilai", "Satuan", "Catatan"])
-    put(ws, 10, 1, "R1 seri dari AOUT")
-    num(ws, 10, 2, 10000, "0")
-    put(ws, 10, 3, "Ω")
-    put(ws, 10, 4, "TURB_DIVIDER_R1")
-    put(ws, 11, 1, "R2 ke GND")
-    num(ws, 11, 2, 20000, "0")
-    put(ws, 11, 3, "Ω")
-    put(ws, 11, 4, "TURB_DIVIDER_R2")
-    put(ws, 12, 1, "Rasio pembagi (Vpin/Vs)")
-    calc(ws, 12, 2, "=B11/(B10+B11)", "0.0000")
-    put(ws, 12, 3, "–")
-    put(ws, 12, 4, "Firmware mengalikan mV pin dengan 1/rasio (≈1,5)")
-    put(ws, 13, 1, "Tegangan pin saat Vs = 4,5 V")
-    calc(ws, 13, 2, "=4.5*B12", "0.00")
+    put(ws, 10, 1, "Tegangan suplai (VCC)")
+    put(ws, 10, 2, "3,3–5,5")
+    put(ws, 10, 3, "V")
+    put(ws, 10, 4, "SEN0171: 3,3–5,5 V")
+    put(ws, 11, 1, "AOUT maksimum sensor")
+    num(ws, 11, 2, 2.3, "0.0")
+    put(ws, 11, 3, "V")
+    put(ws, 11, 4, "Rentang 0–2,3 V → langsung ke GPIO35")
+    put(ws, 12, 1, "Batas valid firmware (TDS_ADC_MAX_MV)")
+    num(ws, 12, 2, 2500, "0")
+    put(ws, 12, 3, "mV")
+    put(ws, 12, 4, "TDS_ADC_MAX_MV; TDS_ADC_MIN_MV = 0")
+    put(ws, 13, 1, "ADC ESP32 maksimum")
+    num(ws, 13, 2, 3.3, "0.0")
     put(ws, 13, 3, "V")
-    put(ws, 13, 4, "Harus ≤ 3,3 V — jika lebih, periksa nilai resistor")
-    ws.row_dimensions[13].height = 30
+    put(ws, 13, 4, "Tidak ada pembagi — pembagi 10 kΩ/20 kΩ lama dihapus")
+    for row in (10, 11, 12, 13):
+        ws.row_dimensions[row].height = 30
 
-    # C. Kalibrasi ---------------------------------------------------------
-    section(ws, 15, "C. KALIBRASI DUA TITIK (mV sisi sensor, sudah lepas pembagi)")
+    # C. Kalibrasi faktor koreksi -----------------------------------------
+    section(ws, 15, "C. KALIBRASI FAKTOR KOREKSI (KONVERSI POLINOMIAL 25 °C)")
     headers(
         ws,
         16,
-        ["Titik", "NTU Referensi", "mV rata-rata (10 bacaan)", "Dipakai sebagai", "Catatan"],
+        ["Titik", "ppm Referensi", "mV rata-rata (10 bacaan)", "TDS terukur (ppm)", "Faktor disarankan"],
     )
     cal = [
-        ("Air jernih (A)", 0.0, "TURB_CAL_MV_A", "Datasheet: 4,1 ± 0,3 V pada air jernih"),
-        ("Sampel referensi (B)", 100.0, "TURB_CAL_MV_B", "Isi NTU sebenarnya dari larutan/sampel"),
-        ("Verifikasi", 50.0, "—", "Opsional, cek titik tengah"),
+        ("Air jernih (A)", 0.0),
+        ("Sampel referensi (B)", 500.0),
+        ("Verifikasi", 250.0),
     ]
-    for offset, (name, ntu_ref, used, note) in enumerate(cal):
+    for offset, (name, ppm_ref) in enumerate(cal):
         row = CAL_A + offset
         put(ws, row, 1, name)
-        num(ws, row, 2, ntu_ref, "0.0")
+        num(ws, row, 2, ppm_ref, "0.0")
         num(ws, row, 3, None, "0")
-        put(ws, row, 4, used)
-        put(ws, row, 5, note)
+        calc(ws, row, 4, f'=IF(C{row}="","",{poly(f"C{row}")})', "0.0")
+        if row == CAL_B:
+            calc(ws, row, 5, f'=IF(OR(C{row}="",D{row}=0),"",B{row}/D{row}*$C${CAL_FACTOR})', "0.0000")
+        else:
+            calc(ws, row, 5, None, "0.0000")
 
     ws.merge_cells("A20:B20")
-    ws["A20"].value = "Slope (NTU per mV)"
+    ws["A20"].value = "Faktor koreksi dipakai (TDS_CAL_FACTOR)"
     ws["A20"].font = Font(bold=True)
-    calc(ws, 20, 3, f"=IF(C18=C17,\"\",(B18-B17)/(C18-C17))", "0.0000")
+    ws["A20"].alignment = Alignment(vertical="center", wrap_text=True)
+    num(ws, CAL_FACTOR, 3, 1.0, "0.0000")
 
     ws.merge_cells("A21:H21")
     note = ws["A21"]
     note.value = (
-        "Rumus firmware: NTU = NTU_A + (mV − mV_A) × (NTU_B − NTU_A) / (mV_B − mV_A). "
-        "Isi kolom C dari median Serial ±10 baris, lalu salin ke config.h + facts.tex."
+        "Rumus firmware 25 °C: V = mV/1000; raw = 133,42·V³ − 255,86·V² + 857,39·V; "
+        "TDS (ppm) = raw × 0,5 × TDS_CAL_FACTOR, clamp 0–1000 ppm. Tanpa kompensasi suhu. "
+        "Isi kolom C dari median Serial ±10 baris, lalu salin faktor ke config.h + facts.tex."
     )
     note.font = Font(italic=True, size=9)
     note.alignment = Alignment(wrap_text=True, vertical="top")
-    ws.row_dimensions[21].height = 30
+    ws.row_dimensions[21].height = 42
 
     # D. Akurasi -----------------------------------------------------------
     section(ws, 22, "D. UJI AKURASI")
     headers(
         ws,
         23,
-        ["No", "NTU Referensi", "mV rata-rata", "NTU Terukur", "Error Absolut", "Error Rate (%)", "Status"],
+        [
+            "No",
+            "ppm Referensi",
+            "mV rata-rata",
+            "TDS terukur (ppm)",
+            "Error Absolut (ppm)",
+            "Error Rate (%)",
+            "Status",
+        ],
     )
-    refs = [0.0, 0.0, 0.0, 50.0, 50.0, 50.0, 100.0, 100.0, 100.0, 200.0, 200.0, 200.0]
+    refs = [0.0, 0.0, 0.0, 100.0, 100.0, 100.0, 250.0, 250.0, 250.0, 500.0, 500.0, 500.0]
     for i, ref in enumerate(refs):
         row = ACC_FIRST + i
         put(ws, row, 1, i + 1)
         num(ws, row, 2, ref, "0.0")
         num(ws, row, 3, None, "0")
-        calc(
-            ws,
-            row,
-            4,
-            f'=IF(C{row}="","",$B${CAL_A}+(C{row}-$C${CAL_A})*'
-            f'($B${CAL_B}-$B${CAL_A})/($C${CAL_B}-$C${CAL_A}))',
-            "0.0",
-        )
+        calc(ws, row, 4, f'=IF(C{row}="","",{poly(f"C{row}")})', "0.0")
         calc(ws, row, 5, f'=IF(D{row}="","",ABS(D{row}-B{row}))', "0.0")
         calc(ws, row, 6, f'=IF(OR(D{row}="",B{row}=0),"",E{row}/B{row}*100)', "0.00")
         calc(
             ws,
             row,
             7,
-            f'=IF(D{row}="","",IF(B{row}=0,IF(E{row}<=10,"OK","CEK"),'
+            f'=IF(D{row}="","",IF(B{row}=0,IF(E{row}<=100,"OK","CEK"),'
             f'IF(F{row}<=10,"OK","CEK")))',
             "General",
         )
@@ -227,7 +242,7 @@ def build(ws) -> None:
     )
 
     ws.merge_cells(start_row=rows_summary + 1, start_column=1, end_row=rows_summary + 1, end_column=3)
-    ws.cell(row=rows_summary + 1, column=1, value="Error absolut maksimum (NTU)").font = Font(bold=True)
+    ws.cell(row=rows_summary + 1, column=1, value="Error absolut maksimum (ppm)").font = Font(bold=True)
     calc(
         ws,
         rows_summary + 1,
@@ -242,7 +257,7 @@ def build(ws) -> None:
         ws,
         rows_summary + 2,
         4,
-        f'=IF(D{rows_summary}="","",IF(AND(D{rows_summary}<=10,D{rows_summary + 1}<=20),'
+        f'=IF(D{rows_summary}="","",IF(AND(D{rows_summary}<=10,D{rows_summary + 1}<=100),'
         f'"LULUS","TIDAK LULUS"))',
         "General",
         bold=True,
@@ -250,16 +265,17 @@ def build(ws) -> None:
 
     ws.merge_cells(start_row=rows_summary + 3, start_column=1, end_row=rows_summary + 3, end_column=8)
     ws.cell(row=rows_summary + 3, column=1).value = (
-        "Ambang lulus: rata-rata error rate ≤ 10% dan error absolut maksimum ≤ 20 NTU. "
-        "Titik 0 NTU dinilai dari error absolut karena error rate tidak terdefinisi."
+        "Ambang lulus: rata-rata error rate ≤ 10% dan error absolut maksimum ≤ 100 ppm. "
+        "Titik 0 ppm dinilai dari error absolut karena error rate tidak terdefinisi."
     )
     ws.cell(row=rows_summary + 3, column=1).font = Font(italic=True, size=9)
     ws.cell(row=rows_summary + 3, column=1).alignment = Alignment(wrap_text=True)
+    ws.row_dimensions[rows_summary + 3].height = 30
 
     # Ringkasan per titik referensi
     summary_row = rows_summary + 5
-    headers(ws, summary_row, ["NTU Referensi", "Rata-rata NTU Terukur", "Rata-rata Error Rate (%)", "Jumlah data"])
-    for i, ref in enumerate((0.0, 50.0, 100.0, 200.0)):
+    headers(ws, summary_row, ["ppm Referensi", "Rata-rata TDS Terukur", "Rata-rata Error Rate (%)", "Jumlah data"])
+    for i, ref in enumerate((0.0, 100.0, 250.0, 500.0)):
         row = summary_row + 1 + i
         num(ws, row, 1, ref, "0.0")
         calc(
@@ -281,7 +297,7 @@ def build(ws) -> None:
     # E. Stabilitas --------------------------------------------------------
     stab_section = summary_row + 6
     section(ws, stab_section, "E. STABILITAS PADA SAMPEL TETAP (10 BACAAN)")
-    headers(ws, stab_section + 1, ["No", "NTU Terukur", "Deviasi dari rata-rata", "Keterangan"])
+    headers(ws, stab_section + 1, ["No", "TDS Terukur (ppm)", "Deviasi dari rata-rata", "Keterangan"])
     stab_first = stab_section + 2
     stab_last = stab_first + 9
     for i in range(10):
@@ -315,24 +331,26 @@ def build(ws) -> None:
 
     # F. Respons -----------------------------------------------------------
     resp_section = stab_last + 6
-    section(ws, resp_section, "F. WAKTU RESPONS (AIR JERNIH → SAMPEL 100 NTU)")
-    headers(ws, resp_section + 1, ["Detik", "NTU Terukur", "Mencapai ±10 NTU?"])
+    section(ws, resp_section, "F. WAKTU RESPONS (AIR JERNIH → SAMPEL 500 ppm)")
+    headers(ws, resp_section + 1, ["Detik", "TDS Terukur (ppm)", "Mencapai ±50 ppm?"])
     resp_first = resp_section + 2
     for i in range(13):
         row = resp_first + i
         put(ws, row, 1, i * 10)
         num(ws, row, 2, None, "0.0")
-        calc(ws, row, 3, f'=IF(B{row}="","",IF(ABS(B{row}-100)<=10,"Ya","Belum"))', "General")
+        calc(ws, row, 3, f'=IF(B{row}="","",IF(ABS(B{row}-500)<=50,"Ya","Belum"))', "General")
 
     footer = resp_first + 14
     ws.merge_cells(start_row=footer, start_column=1, end_row=footer, end_column=8)
     foot = ws.cell(row=footer, column=1)
     foot.value = (
         "Sel kuning = input manual; sel hijau = formula otomatis. "
-        "Nilai titik B wajib diukur; konstanta bawaan config.h hanya placeholder."
+        "Faktor koreksi 1.0 berarti belum terkalibrasi; ukur sampel referensi B lalu "
+        "salin TDS_CAL_FACTOR ke config.h + facts.tex."
     )
     foot.font = Font(italic=True, size=9)
     foot.alignment = Alignment(wrap_text=True)
+    ws.row_dimensions[footer].height = 30
 
     ws.freeze_panes = "A3"
     ws.sheet_view.showGridLines = False
@@ -349,9 +367,9 @@ def main() -> int:
 
     wb = load_workbook(path)
     before = list(wb.sheetnames)
-    if "Turbidity" in wb.sheetnames:
-        del wb["Turbidity"]
-    ws = wb.create_sheet("Turbidity")
+    if "TDS" in wb.sheetnames:
+        del wb["TDS"]
+    ws = wb.create_sheet("TDS")
     build(ws)
     wb.save(path)
 

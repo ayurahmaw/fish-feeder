@@ -62,9 +62,9 @@ saat fase tidak idle. \\
 \code{sensorTick} & \SensorMs{} ms & Mengukur jarak dan menghitung persentase sisa
 pakan. \\
 \code{phTick} & \PhIntervalMs{} ms & Membaca ADC probe pH, menghitung median lima
-sampel, lalu mengonversinya dengan kalibrasi dua titik. \\
-\code{turbTick} & \TurbIntervalMs{} ms & Membaca ADC sensor turbidity di balik
-pembagi, menghitung median lima sampel, lalu mengonversinya ke NTU. \\
+sampel, lalu mengonversinya dengan kalibrasi tiga titik. \\
+\code{tdsTick} & \TdsIntervalMs{} ms & Membaca ADC sensor TDS di \PinTds{} tanpa
+pembagi, menghitung median lima sampel, lalu mengonversinya ke ppm pada 25 °C. \\
 \code{scheduleTick} & satu detik & Memeriksa jadwal lokal terhadap jam RTC dan
 mengeksekusi paling banyak satu jadwal. \\
 \code{telemetryTick} & \TelemetryMs{} ms & Mempublikasikan telemetri berkala. \\
@@ -78,25 +78,31 @@ mengeksekusi paling banyak satu jadwal. \\
 
 Probe pH dibaca pada GPIO \PinPh{} memakai ADC1 agar tetap bekerja saat WiFi aktif.
 Setiap sampel dikonversi ke milivolt terkalibrasi, disaring dengan median lima sampel
-(\PhIntervalMs{} ms per sampel), lalu dipetakan linear antara dua titik buffer:
-\PhCalPhA{} pada \PhCalMvA{} mV dan \PhCalPhB{} pada \PhCalMvB{} mV. Bacaan di luar
-100--3200 mV dianggap probe lepas dan tidak dipublikasikan. Tidak ada pengukuran suhu
-maupun kompensasi suhu pada iterasi ini.
+(\PhIntervalMs{} ms per sampel), lalu dipetakan linear sepotong-sepotong melalui tiga
+titik buffer (pH referensi dari pH meter): \PhCalPhB{} pada \PhCalMvB{} mV,
+\PhCalPhA{} pada \PhCalMvA{} mV, dan \PhCalPhC{} pada \PhCalMvC{} mV. Segmen nominal
+4,01--6,86 dan 6,86--9,18 masing-masing memakai interpolasi linear dengan titik tengah
+sebagai batas; bacaan di luar rentang ketiga buffer
+diekstrapolasi memakai segmen terdekat. Bacaan di luar 100--3200 mV dianggap probe lepas
+dan tidak dipublikasikan. Tidak ada pengukuran suhu maupun kompensasi suhu pada iterasi
+ini.
 
-Sensor turbidity dibaca pada GPIO \PinTurbidity{}, juga melalui ADC1. Karena
-keluaran modul mencapai 4.5 V, jalur masuk lebih dahulu melewati pembagi
-\TurbDividerSer{} $\Omega$ / \TurbDividerGnd{} $\Omega$; firmware mengalikan tegangan
-pin dengan \TurbScale{} untuk mengembalikannya ke sisi sensor. Satu sampel diambil
-setiap \TurbIntervalMs{} ms, nilai median lima sampel dipakai, lalu dipetakan linear
-antara dua titik kalibrasi: \TurbCalNtuA{} NTU pada \TurbCalMvA{} mV (air jernih)
-dan \TurbCalNtuB{} NTU pada \TurbCalMvB{} mV (sampel referensi). Semakin keruh air,
-semakin rendah tegangannya, sehingga kemiringan garis bernilai negatif. Tegangan pin
-di luar \TurbAdcMinMv--\TurbAdcMaxMv{} mV dianggap modul terlepas dan field
-\code{turbidity_ntu}/\code{turbidity_mv} tidak dipublikasikan; hasil NTU dibatasi
-\TurbValidMin--\TurbValidMax. Titik B masih berupa nilai contoh sampai pengujian
-sampel referensi dilakukan.
+Sensor TDS dibaca pada GPIO \PinTds{}, juga melalui ADC1. Keluaran \code{AOUT}
+modul masuk langsung ke pin tanpa pembagi tegangan dan tanpa skala balik; satu
+sampel diambil setiap \TdsIntervalMs{} ms, lalu nilai median lima sampel dipakai.
+Tegangan pin $mV$ dikonversi ke volt $V = mV/1000$ dan dihitung pada 25 °C:
+\begin{align*}
+  \mathit{raw} &= (133.42\,V^3 - 255.86\,V^2 + 857.39\,V) \times 0.5, \\
+  \mathit{ppm} &= \mathit{raw} \times f,
+\end{align*}
+dengan $f$ adalah faktor kalibrasi \code{TDS_CAL_FACTOR} = \TdsCalFactor{}.
+Tidak ada kompensasi suhu:
+firmware mengasumsikan suhu larutan 25 °C karena modul tidak memiliki sensor suhu.
+Tegangan pin di luar \TdsAdcMinMv--\TdsAdcMaxMv{} mV dianggap modul terlepas dan
+field \code{tds_ppm}/\code{tds_mv} tidak dipublikasikan; hasil dibatasi
+\TdsValidMin--\TdsValidMax{} ppm.
 
-LCD sengaja tidak menampilkan nilai pH maupun turbidity: dua baris 16 karakter sudah
+LCD sengaja tidak menampilkan nilai pH maupun TDS: dua baris 16 karakter sudah
 dipakai untuk jam, sisa pakan, dan peringatan, sedangkan nilai kualitas air
 ditampilkan di dashboard (\chapref{ch:05-website}).
 
@@ -269,8 +275,8 @@ hilang saat reboot; jadwal baru berjalan setelah \code{set_rtc} atau sinkronisas
 NTP. \\
 Probe pH & Field \code{ph} dan \code{ph_mv} hilang dari telemetri karena tegangan di
 luar 100--3200 mV; fungsi lain berjalan biasa. \\
-Sensor turbidity & Field \code{turbidity_ntu} dan \code{turbidity_mv} hilang karena
-tegangan pin di luar \TurbAdcMinMv--\TurbAdcMaxMv{} mV; fungsi lain berjalan biasa. \\
+Sensor TDS & Field \code{tds_ppm} dan \code{tds_mv} hilang karena tegangan pin di
+luar \TdsAdcMinMv--\TdsAdcMaxMv{} mV; fungsi lain berjalan biasa. \\
 LCD karakter & Tidak ada tampilan lokal; seluruh fungsi lain berjalan biasa. \\
 \bottomrule
 \end{tabular}

@@ -178,9 +178,9 @@ void publishTelemetry(const Telemetry &t) {
     doc["ph"] = roundf(t.ph * 100.0f) / 100.0f;
     doc["ph_mv"] = (int)roundf(t.phMv);
   }
-  if (t.turbidityValid && t.turbidityNtu >= 0) {
-    doc["turbidity_ntu"] = roundf(t.turbidityNtu * 10.0f) / 10.0f;
-    doc["turbidity_mv"] = (int)roundf(t.turbidityMv);
+  if (t.tdsValid && t.tdsPpm >= 0) {
+    doc["tds_ppm"] = roundf(t.tdsPpm * 10.0f) / 10.0f;
+    doc["tds_mv"] = (int)roundf(t.tdsMv);
   }
   if (hw::clockValid()) {
     doc["ts"] = hw::clockIso();

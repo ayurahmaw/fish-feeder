@@ -33,7 +33,7 @@
 \node[pk] (p1) at (0.74,15.40) {\underline{id}};
 \node[tag] at (4.10,15.40) {PK};
 \foreach \r [count=\i from 1] in {device\_code, name, location, timezone, sensor\_full\_cm,
-   sensor\_empty\_cm, low\_feed\_threshold\_pct, {ph\_min, ph\_max}, turbidity\_max\_ntu,
+   sensor\_empty\_cm, low\_feed\_threshold\_pct, {ph\_min, ph\_max}, tds\_max\_ppm,
    is\_online, last\_seen\_at, created\_at, updated\_at}{%
   \node[row] at (0.74,15.40-0.285*\i) {\r};}
 \node[tag] at (4.10,15.10) {U};
@@ -47,7 +47,7 @@
 \node[pk] (p2) at (5.74,12.08) {\underline{id}};
 \node[tag] at (9.50,12.08) {PK};
 \foreach \r [count=\i from 1] in {\textcolor{navy}{\textrightarrow}\ device\_id, distance\_cm,
-   feed\_level\_pct, state, {ph, ph\_mv}, {turbidity\_ntu, turbidity\_mv}, recorded\_at}{%
+   feed\_level\_pct, state, {ph, ph\_mv}, {tds\_ppm, tds\_mv}, recorded\_at}{%
   \node[row] at (5.74,12.08-0.285*\i) {\r};}
 \node[tag] at (9.50,11.78) {FK};
 
@@ -115,11 +115,11 @@
   {1 row per device};
 \node[anchor=north west, text=muted, font=\sffamily\scriptsize, text width=3.30cm,
       align=left] at (0.72,10.34)
-  {device\_id, device\_code, name, location, sensor\_full\_cm, sensor\_empty\_cm,
-   low\_feed\_threshold\_pct, ph\_min, ph\_max, turbidity\_max\_ntu, is\_online,
+   {device\_id, device\_code, name, location, sensor\_full\_cm, sensor\_empty\_cm,
+   low\_feed\_threshold\_pct, ph\_min, ph\_max, tds\_max\_ppm, is\_online,
    last\_seen\_at, distance\_cm, feed\_level\_pct, state, measured\_at, ph, ph\_mv,
-   turbidity\_ntu, turbidity\_mv, is\_empty, is\_low, is\_ph\_low, is\_ph\_high,
-   is\_turbidity\_high};
+   tds\_ppm, tds\_mv, is\_empty, is\_low, is\_ph\_low, is\_ph\_high,
+   is\_tds\_high};
 
 % =========================================================================
 % relationships from devices (1 : N, ON DELETE CASCADE)

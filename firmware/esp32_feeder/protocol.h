@@ -29,9 +29,9 @@ struct Telemetry {
   bool phValid;
   float ph;
   float phMv;
-  bool turbidityValid;
-  float turbidityNtu;
-  float turbidityMv;
+  bool tdsValid;
+  float tdsPpm;
+  float tdsMv;
 };
 
 void begin();

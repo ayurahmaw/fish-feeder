@@ -41,22 +41,21 @@ else
     PIN_SDA:PinSda
     PIN_SCL:PinScl
     PIN_PH_ADC:PinPh
-    PIN_TURBIDITY_ADC:PinTurbidity
+    PIN_TDS_ADC:PinTds
     PH_INTERVAL_MS:PhIntervalMs
     PH_CAL_PH_A:PhCalPhA
     PH_CAL_MV_A:PhCalMvA
     PH_CAL_PH_B:PhCalPhB
     PH_CAL_MV_B:PhCalMvB
-    TURB_INTERVAL_MS:TurbIntervalMs
-    TURB_SAMPLES:TurbSamples
-    TURB_DIVIDER_R1:TurbDividerSer
-    TURB_DIVIDER_R2:TurbDividerGnd
-    TURB_ADC_MIN_MV:TurbAdcMinMv
-    TURB_ADC_MAX_MV:TurbAdcMaxMv
-    TURB_CAL_NTU_A:TurbCalNtuA
-    TURB_CAL_MV_A:TurbCalMvA
-    TURB_CAL_NTU_B:TurbCalNtuB
-    TURB_CAL_MV_B:TurbCalMvB
+    PH_CAL_PH_C:PhCalPhC
+    PH_CAL_MV_C:PhCalMvC
+    TDS_INTERVAL_MS:TdsIntervalMs
+    TDS_SAMPLES:TdsSamples
+    TDS_ADC_MIN_MV:TdsAdcMinMv
+    TDS_ADC_MAX_MV:TdsAdcMaxMv
+    TDS_CAL_FACTOR:TdsCalFactor
+    TDS_VALID_MIN_PPM:TdsValidMin
+    TDS_VALID_MAX_PPM:TdsValidMax
     PORTION_OPEN_MS:PortionOpenMs
     SERVO_SETTLE_MS:SettleMs
     PORTION_GAP_MS:GapMs
@@ -81,10 +80,13 @@ else
     b="$(macro_val "$tex")"
     if [ -z "$a" ] || [ -z "$b" ]; then
       err "$cfg / \\$tex tidak terbaca ($a vs $b)"
-    elif [ "$a" != "$b" ]; then
-      err "$cfg=$a di config.h tetapi \\$tex=$b di facts.tex"
-    else
+    elif [ "$a" = "$b" ]; then
       ok "$cfg = $a"
+    elif [[ "$a" =~ ^-?[0-9]+([.][0-9]+)?$ && "$b" =~ ^-?[0-9]+([.][0-9]+)?$ ]] \
+      && awk -v x="$a" -v y="$b" 'BEGIN { exit !(x + 0 == y + 0) }'; then
+      ok "$cfg = $a (numerik sama dengan \\$tex = $b)"
+    else
+      err "$cfg=$a di config.h tetapi \\$tex=$b di facts.tex"
     fi
   done
 fi

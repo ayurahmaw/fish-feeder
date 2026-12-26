@@ -35,10 +35,10 @@ def render() -> None:
         st.warning(t("welcome_low"), icon=":material/warning:")
 
     ph = status.get("ph")
-    turbidity = status.get("turbidity_ntu")
+    tds_ppm = status.get("tds_ppm")
     ph_min = status.get("ph_min") or 0
     ph_max = status.get("ph_max") or 14
-    ntu_max = status.get("turbidity_max_ntu") or 0
+    tds_max = status.get("tds_max_ppm") or 0
 
     if status.get("is_ph_low"):
         st.warning(
@@ -50,9 +50,9 @@ def render() -> None:
             t("ph_high_banner", value=ui.fmt_ph(ph), max=ui.fmt_ph(ph_max)),
             icon=":material/science:",
         )
-    if status.get("is_turbidity_high"):
+    if status.get("is_tds_high"):
         st.warning(
-            t("turbidity_banner", value=ui.fmt_ntu(turbidity), max=ui.fmt_ntu(ntu_max)),
+            t("tds_banner", value=ui.fmt_tds(tds_ppm), max=ui.fmt_tds(tds_max)),
             icon=":material/water:",
         )
 
@@ -116,7 +116,7 @@ def render() -> None:
 
     with st.container(border=True, key="card_water"):
         st.caption(t("water_quality"))
-        ph_col, ntu_col = st.columns(2)
+        ph_col, tds_col = st.columns(2)
         with ph_col:
             st.metric(t("ph"), ui.fmt_ph(ph), icon=":material/science:")
             if ph is None:
@@ -131,20 +131,20 @@ def render() -> None:
                 ui.badge(alert_label("ph_high"), "warning")
             else:
                 ui.badge(t("ph_normal"), "healthy")
-        with ntu_col:
+        with tds_col:
             st.metric(
-                t("turbidity"),
-                f"{ui.fmt_ntu(turbidity)} NTU" if turbidity is not None else "—",
+                t("tds"),
+                f"{ui.fmt_tds(tds_ppm)} ppm" if tds_ppm is not None else "—",
                 icon=":material/water:",
             )
-            if turbidity is None:
+            if tds_ppm is None:
                 st.caption(t("sensor_no_data"))
             else:
-                st.caption(t("ntu_max", max=ui.fmt_ntu(ntu_max)))
-            if status.get("is_turbidity_high"):
-                ui.badge(alert_label("turbidity_high"), "warning")
+                st.caption(t("tds_max", max=ui.fmt_tds(tds_max)))
+            if status.get("is_tds_high"):
+                ui.badge(alert_label("tds_high"), "warning")
             else:
-                ui.badge(t("water_clear"), "healthy")
+                ui.badge(t("tds_normal"), "healthy")
 
     schedule_col, activity_col = st.columns(2)
     with schedule_col:

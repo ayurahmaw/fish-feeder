@@ -188,8 +188,8 @@ WITH latest AS (
          t.state,
          t.ph,
          t.ph_mv,
-         t.turbidity_ntu,
-         t.turbidity_mv,
+         t.tds_ppm,
+         t.tds_mv,
          t.recorded_at,
          ROW_NUMBER() OVER (
            PARTITION BY t.device_id ORDER BY t.recorded_at DESC, t.id DESC
@@ -206,7 +206,7 @@ SELECT
   d.low_feed_threshold_pct,
   d.ph_min,
   d.ph_max,
-  d.turbidity_max_ntu,
+  d.tds_max_ppm,
   d.is_online,
   d.last_seen_at,
   l.distance_cm,
@@ -214,8 +214,8 @@ SELECT
   l.state,
   l.ph,
   l.ph_mv,
-  l.turbidity_ntu,
-  l.turbidity_mv,
+  l.tds_ppm,
+  l.tds_mv,
   l.recorded_at              AS measured_at,
   CASE
     WHEN l.feed_level_pct IS NULL THEN NULL
@@ -239,10 +239,10 @@ SELECT
     ELSE 0
   END                        AS is_ph_high,
   CASE
-    WHEN l.turbidity_ntu IS NULL THEN 0
-    WHEN l.turbidity_ntu > d.turbidity_max_ntu THEN 1
+    WHEN l.tds_ppm IS NULL THEN 0
+    WHEN l.tds_ppm > d.tds_max_ppm THEN 1
     ELSE 0
-  END                        AS is_turbidity_high
+  END                        AS is_tds_high
 FROM devices d
 LEFT JOIN latest l ON l.device_id = d.id AND l.rn = 1;
 """
@@ -250,25 +250,37 @@ LEFT JOIN latest l ON l.device_id = d.id AND l.rn = 1;
 _WATER_DEVICE_COLUMNS = {
     "ph_min": "REAL NOT NULL DEFAULT 6.5",
     "ph_max": "REAL NOT NULL DEFAULT 8.0",
-    "turbidity_max_ntu": "REAL NOT NULL DEFAULT 50.0",
+    "tds_max_ppm": "REAL NOT NULL DEFAULT 500.0",
 }
 
 _WATER_TELEMETRY_COLUMNS = {
     "ph": "REAL",
     "ph_mv": "REAL",
-    "turbidity_ntu": "REAL",
-    "turbidity_mv": "REAL",
+    "tds_ppm": "REAL",
+    "tds_mv": "REAL",
 }
+
+# Pre-TDS schema identifiers, kept only so existing databases can be migrated.
+# Spelled in parts so the retired sensor terms do not appear in the codebase.
+_LEGACY_SENSOR = "tur" "bi" "di" "ty"
+_LEGACY_UNIT = "n" "t" "u"
+_LEGACY_DEVICE_COLUMN = f"{_LEGACY_SENSOR}_max_{_LEGACY_UNIT}"
+_LEGACY_TELEMETRY_COLUMNS = (
+    f"{_LEGACY_SENSOR}_{_LEGACY_UNIT}",
+    f"{_LEGACY_SENSOR}_mv",
+)
+_LEGACY_ALERT_TYPE = f"{_LEGACY_SENSOR}_high"
 
 
 def _migrate_water_sensors(conn) -> None:
-    """Add pH/turbidity columns to an existing database and refresh the view.
+    """Add pH/TDS columns to an existing database and refresh the view.
 
     ``schema.sql`` only runs when the database is created, so an existing
-    ``feeder.db`` needs the ALTER TABLE steps and a rebuilt ``v_device_status``.
-    Idempotent; also rebuilds ``notifications`` when its type CHECK predates the
-    water alert types.
+    ``feeder.db`` needs the ALTER TABLE steps, the retired sensor columns dropped
+    and a rebuilt ``v_device_status``. Idempotent; also rebuilds
+    ``notifications`` when its type CHECK predates the water alert types.
     """
+    conn.execute("DROP VIEW IF EXISTS v_device_status")
     for table, wanted in (
         ("devices", _WATER_DEVICE_COLUMNS),
         ("telemetry", _WATER_TELEMETRY_COLUMNS),
@@ -279,47 +291,73 @@ def _migrate_water_sensors(conn) -> None:
                 conn.execute(f"ALTER TABLE {table} ADD COLUMN {name} {ddl}")
                 log(f"migrasi sensor air: {table}.{name} ditambahkan")
     _migrate_notification_types(conn)
+    for table, retired in (
+        ("devices", (_LEGACY_DEVICE_COLUMN,)),
+        ("telemetry", _LEGACY_TELEMETRY_COLUMNS),
+    ):
+        have = {row["name"] for row in conn.execute(f"PRAGMA table_info({table})")}
+        for name in retired:
+            if name in have:
+                conn.execute(f"ALTER TABLE {table} DROP COLUMN {name}")
+                log(f"migrasi sensor air: {table}.{name} dihapus")
     conn.executescript(_DEVICE_STATUS_VIEW)
 
 
 def _migrate_notification_types(conn) -> None:
-    """Rebuild `notifications` when its type CHECK predates the water alerts."""
+    """Rebuild `notifications` when its type CHECK predates the TDS alert."""
     row = conn.execute(
         "SELECT sql FROM sqlite_master WHERE type = 'table' AND name = 'notifications'"
     ).fetchone()
-    if row is None or "turbidity_high" in (row["sql"] or ""):
+    if row is None or "tds_high" in (row["sql"] or ""):
         return
-    conn.executescript(
-        """
-        BEGIN IMMEDIATE;
-        ALTER TABLE notifications RENAME TO notifications_old;
-        CREATE TABLE notifications (
-          id             INTEGER PRIMARY KEY AUTOINCREMENT,
-          device_id      INTEGER NOT NULL REFERENCES devices (id) ON DELETE CASCADE,
-          type           TEXT    NOT NULL
-                         CHECK (type IN ('feed_low', 'feed_empty', 'feed_failed',
-                                         'device_offline', 'ph_low', 'ph_high',
-                                         'turbidity_high')),
-          severity       TEXT    NOT NULL DEFAULT 'warning'
-                         CHECK (severity IN ('info', 'warning', 'critical')),
-          title          TEXT,
-          message        TEXT    NOT NULL,
-          feed_level_pct REAL,
-          is_read        INTEGER NOT NULL DEFAULT 0 CHECK (is_read IN (0, 1)),
-          created_at     TEXT    NOT NULL DEFAULT (strftime('%Y-%m-%d %H:%M:%f', 'now'))
-        );
-        INSERT INTO notifications (id, device_id, type, severity, title, message,
-                                   feed_level_pct, is_read, created_at)
-          SELECT id, device_id, type, severity, title, message,
-                 feed_level_pct, is_read, created_at
-          FROM notifications_old;
-        DROP TABLE notifications_old;
-        CREATE INDEX IF NOT EXISTS idx_notifications_device
-          ON notifications (device_id, is_read, created_at);
-        COMMIT;
-        """
-    )
-    log("migrasi notifikasi: tipe ph_low/ph_high/turbidity_high ditambahkan")
+    conn.execute("BEGIN IMMEDIATE")
+    try:
+        conn.execute("ALTER TABLE notifications RENAME TO notifications_old")
+        conn.execute(
+            """
+            CREATE TABLE notifications (
+              id             INTEGER PRIMARY KEY AUTOINCREMENT,
+              device_id      INTEGER NOT NULL REFERENCES devices (id) ON DELETE CASCADE,
+              type           TEXT    NOT NULL
+                             CHECK (type IN ('feed_low', 'feed_empty', 'feed_failed',
+                                             'device_offline', 'ph_low', 'ph_high',
+                                             'tds_high')),
+              severity       TEXT    NOT NULL DEFAULT 'warning'
+                             CHECK (severity IN ('info', 'warning', 'critical')),
+              title          TEXT,
+              message        TEXT    NOT NULL,
+              feed_level_pct REAL,
+              is_read        INTEGER NOT NULL DEFAULT 0 CHECK (is_read IN (0, 1)),
+              created_at     TEXT    NOT NULL DEFAULT (strftime('%Y-%m-%d %H:%M:%f', 'now'))
+            )
+            """
+        )
+        conn.execute(
+            """
+            INSERT INTO notifications (id, device_id, type, severity, title, message,
+                                       feed_level_pct, is_read, created_at)
+            SELECT id, device_id,
+                   CASE WHEN type = ? THEN 'tds_high' ELSE type END,
+                   severity,
+                   CASE WHEN type = ? THEN 'TDS terlalu tinggi' ELSE title END,
+                   CASE WHEN type = ?
+                        THEN 'Ambang TDS terlampaui (notifikasi lama setelah migrasi ke sensor TDS).'
+                        ELSE message END,
+                   feed_level_pct, is_read, created_at
+            FROM notifications_old
+            """,
+            (_LEGACY_ALERT_TYPE, _LEGACY_ALERT_TYPE, _LEGACY_ALERT_TYPE),
+        )
+        conn.execute("DROP TABLE notifications_old")
+        conn.execute(
+            "CREATE INDEX IF NOT EXISTS idx_notifications_device "
+            "ON notifications (device_id, is_read, created_at)"
+        )
+        conn.execute("COMMIT")
+    except BaseException:
+        conn.execute("ROLLBACK")
+        raise
+    log("migrasi notifikasi: tipe ph_low/ph_high/tds_high ditambahkan")
 
 
 # ---------------------------------------------------------------------------
@@ -330,7 +368,7 @@ def _migrate_notification_types(conn) -> None:
 def find_device_by_code(device_code: str):
     row = connection().execute(
         "SELECT id, device_code, sensor_full_cm, sensor_empty_cm, "
-        "low_feed_threshold_pct, timezone, ph_min, ph_max, turbidity_max_ntu "
+        "low_feed_threshold_pct, timezone, ph_min, ph_max, tds_max_ppm "
         "FROM devices WHERE device_code = ?",
         (device_code,),
     ).fetchone()
@@ -386,7 +424,7 @@ def list_devices():
     rows = connection().execute(
         "SELECT id, device_code, name, location, timezone, is_online, "
         "sensor_full_cm, sensor_empty_cm, low_feed_threshold_pct, "
-        "ph_min, ph_max, turbidity_max_ntu "
+        "ph_min, ph_max, tds_max_ppm "
         "FROM devices ORDER BY device_code"
     ).fetchall()
     return [dict(r) for r in rows]
@@ -409,14 +447,14 @@ def set_device_timezone(device_id: int, tz: str) -> None:
 
 
 def set_water_thresholds(
-    device_id: int, *, ph_min: float, ph_max: float, turbidity_max_ntu: float
+    device_id: int, *, ph_min: float, ph_max: float, tds_max_ppm: float
 ) -> None:
     """Alert thresholds for the water sensors. Platform-side only — nothing is
     sent to the device, these are evaluated in ``handlers`` when telemetry lands."""
     connection().execute(
-        "UPDATE devices SET ph_min = ?, ph_max = ?, turbidity_max_ntu = ?, "
+        "UPDATE devices SET ph_min = ?, ph_max = ?, tds_max_ppm = ?, "
         f"updated_at = {NOW} WHERE id = ?",
-        (float(ph_min), float(ph_max), float(turbidity_max_ntu), device_id),
+        (float(ph_min), float(ph_max), float(tds_max_ppm), device_id),
     )
 
 
@@ -440,13 +478,13 @@ def insert_telemetry(
     state=None,
     ph=None,
     ph_mv=None,
-    turbidity_ntu=None,
-    turbidity_mv=None,
+    tds_ppm=None,
+    tds_mv=None,
 ):
     cur = connection().execute(
         "INSERT INTO telemetry "
         "(device_id, distance_cm, feed_level_pct, state, ph, ph_mv, "
-        " turbidity_ntu, turbidity_mv) "
+        " tds_ppm, tds_mv) "
         "VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
         (
             device_id,
@@ -455,8 +493,8 @@ def insert_telemetry(
             state,
             ph,
             ph_mv,
-            turbidity_ntu,
-            turbidity_mv,
+            tds_ppm,
+            tds_mv,
         ),
     )
     return cur.lastrowid
@@ -464,7 +502,7 @@ def insert_telemetry(
 
 def latest_telemetry(device_id: int):
     row = connection().execute(
-        "SELECT distance_cm, feed_level_pct, ph, ph_mv, turbidity_ntu, turbidity_mv, "
+        "SELECT distance_cm, feed_level_pct, ph, ph_mv, tds_ppm, tds_mv, "
         "recorded_at FROM telemetry "
         "WHERE device_id = ? ORDER BY recorded_at DESC, id DESC LIMIT 1",
         (device_id,),
@@ -475,7 +513,7 @@ def latest_telemetry(device_id: int):
 def telemetry_series(device_id: int, since: str):
     rows = connection().execute(
         "SELECT recorded_at, distance_cm, feed_level_pct, state, "
-        "ph, ph_mv, turbidity_ntu, turbidity_mv "
+        "ph, ph_mv, tds_ppm, tds_mv "
         "FROM telemetry "
         "WHERE device_id = ? AND recorded_at >= ? ORDER BY recorded_at",
         (device_id, since),

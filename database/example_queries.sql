@@ -157,26 +157,26 @@ GROUP BY date(fl.requested_at)
 ORDER BY hari DESC;
 
 -- ============================================================================
--- Fitur 7: Monitoring kualitas air (pH & turbidity) — tanpa kontrol
+-- Fitur 7: Monitoring kualitas air (pH & TDS) — tanpa kontrol
 -- Ambang alert disimpan di devices dan hanya dievaluasi aplikasi; tidak ada
 -- command MQTT yang dikirim ke perangkat.
---   UPDATE devices SET ph_min = 6.5, ph_max = 8.0, turbidity_max_ntu = 50
+--   UPDATE devices SET ph_min = 6.5, ph_max = 8.0, tds_max_ppm = 500
 --   WHERE device_code = 'feeder01';
 -- ============================================================================
-SELECT device_code, ph, ph_mv, turbidity_ntu, turbidity_mv,
-       ph_min, ph_max, turbidity_max_ntu,
-       is_ph_low, is_ph_high, is_turbidity_high, measured_at
+SELECT device_code, ph, ph_mv, tds_ppm, tds_mv,
+       ph_min, ph_max, tds_max_ppm,
+       is_ph_low, is_ph_high, is_tds_high, measured_at
 FROM v_device_status;
 
--- Contoh telemetry dengan nilai air
+-- Contoh telemetry dengan nilai air (1000 mV AOUT GPIO35 -> 367.5 ppm)
 INSERT INTO telemetry (device_id, distance_cm, feed_level_pct, state,
-                       ph, ph_mv, turbidity_ntu, turbidity_mv)
-SELECT d.id, 10.00, 50.00, 'idle', 7.02, 1523, 18.4, 3950
+                       ph, ph_mv, tds_ppm, tds_mv)
+SELECT d.id, 10.00, 50.00, 'idle', 7.02, 1523, 367.5, 1000
 FROM devices d
 WHERE d.device_code = 'feeder01';
 
--- Tren pH dan kekeruhan 24 jam terakhir
-SELECT recorded_at, ph, turbidity_ntu
+-- Tren pH dan TDS 24 jam terakhir
+SELECT recorded_at, ph, tds_ppm
 FROM telemetry
 WHERE device_id = (SELECT id FROM devices WHERE device_code = 'feeder01')
   AND recorded_at >= datetime('now', '-1 day')
@@ -186,7 +186,7 @@ ORDER BY recorded_at;
 SELECT type, severity, title, message, created_at
 FROM notifications
 WHERE device_id = (SELECT id FROM devices WHERE device_code = 'feeder01')
-  AND type IN ('ph_low', 'ph_high', 'turbidity_high')
+  AND type IN ('ph_low', 'ph_high', 'tds_high')
   AND is_read = 0
 ORDER BY created_at DESC;
 

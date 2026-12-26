@@ -41,12 +41,15 @@ const startedAt = Date.now();
 function waterReadings() {
   const t = (Date.now() - startedAt) / 1000;
   const ph = +(7.05 + 0.35 * Math.sin(t / 90)).toFixed(2);
-  const turbidityNtu = +(12 + 8 * Math.sin(t / 60)).toFixed(1);
+  const tdsMv = Math.round(1000 + 80 * Math.sin(t / 60));
+  const v = tdsMv / 1000;
+  const rawPpm = (133.42 * v ** 3 - 255.86 * v ** 2 + 857.39 * v) * 0.5;
+  const tdsPpm = +Math.max(0, Math.min(1000, rawPpm)).toFixed(1);
   return {
     ph,
     ph_mv: Math.round(1888 + (7.05 - ph) * 151),
-    turbidity_ntu: turbidityNtu,
-    turbidity_mv: Math.round(4100 - turbidityNtu * 8),
+    tds_ppm: tdsPpm,
+    tds_mv: tdsMv,
   };
 }
 

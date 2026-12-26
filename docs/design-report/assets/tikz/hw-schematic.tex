@@ -1,6 +1,6 @@
 % Full wiring schematic — ESP32 autofeeder (circuitikz)
 % Pins/nets from FACTS.md: GPIO 13 / 5 / 18 / 21 / 22, GPIO 34 / 35 (ADC1),
-% 1k+2k ECHO divider, 10k+20k turbidity divider, 5 V and 3.3 V domains,
+% 1k+2k ECHO divider, TDS AOUT direct to GPIO35 (no divider), 5 V and 3.3 V domains,
 % DS3231 (0x68) and PCF8574 LCD (0x27 / 0x3F) on one bus.
 % Capacitors: C1 = 470-1000 uF bulk on the servo rail; C2/C3 = 100 nF bypass
 % (one at each analog module, VCC to GND). The two roles are not interchangeable.
@@ -181,12 +181,12 @@
 \draw[gnd] (1.20,0.20) -- (1.20,-0.20);
 \node[ground] at (1.20,-0.20) {};
 
-% J4 — turbidity module: 0-4.5 V AOUT must pass the 10k / 20k divider.
+% J4 — TDS module: 0-2.3 V AOUT goes straight to GPIO35 (no divider).
 \draw[mod5] (2.90,0.20) rectangle (5.10,2.30);
 \node[anchor=north, font=\sffamily\bfseries\footnotesize, text=crit] at (4.00,2.22)
-  {J4 \;\textemdash\; Turbidity};
+  {J4 \;\textemdash\; TDS};
 \node[anchor=north, align=center, font=\sffamily\scriptsize, text=ink] at (4.00,1.94)
-  {0--4.5 V\\divider required};
+  {0--2.3 V\\no divider};
 \node[pin] at (3.40,2.30) {};
 \node[anchor=south, text=crit, font=\sffamily\footnotesize, inner sep=1.5pt] at (3.40,2.36)
   {VCC};
@@ -206,16 +206,8 @@
 \draw[gnd] (3.40,0.20) -- (3.40,-0.20);
 \node[ground] at (3.40,-0.20) {};
 
-% Turbidity divider: R3 series, R4 to GND, tap -> GPIO35
-\draw[sig] (5.10,1.20) -- (5.31,1.20);
-\draw[draw=ink, fill=white, line width=0.8pt] (5.31,1.09) rectangle (5.69,1.31);
-\draw[sig] (5.69,1.20) -- (5.75,1.20);
-\fill[ink] (5.75,1.20) circle (1.7pt);
-\draw[ink] (5.75,1.20) -- (5.75,0.92);
-\draw[draw=ink, fill=white, line width=0.8pt] (5.61,0.92) rectangle (5.89,0.68);
-\draw[ink] (5.75,0.68) -- (5.75,0.40);
-\node[ground] at (5.75,0.40) {};
-\draw[sig] (5.75,1.20) -- (5.75,11.60) -- (6.70,11.60);
+% TDS AOUT straight into GPIO35, no divider
+\draw[sig] (5.10,1.20) -- (5.75,1.20) -- (5.75,11.60) -- (6.70,11.60);
 
 % pH AOUT straight into GPIO34, routed under the modules
 \draw[sig] (2.60,1.20) -- (2.60,-0.80) -- (6.10,-0.80);
@@ -311,7 +303,7 @@
 \draw[draw=ink, line width=0.8pt] (11.10,3.03) -- (11.28,3.03);
 \draw[draw=ink, line width=0.8pt] (11.67,3.03) -- (11.85,3.03);
 \node[anchor=west, font=\sffamily\footnotesize, inner sep=1.5pt] at (11.90,3.03)
-  {divider 1k+2k / 10k+20k};
+  {divider 1k+2k only};
 \node[ground, scale=0.7] at (11.45,2.62) {};
 \node[anchor=west, font=\sffamily\footnotesize, inner sep=1.5pt] at (11.95,2.62)
   {GND, common ground};

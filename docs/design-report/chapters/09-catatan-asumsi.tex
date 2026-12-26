@@ -83,23 +83,25 @@ ambang penanda sebagai lapis kedua. Bila broker tidak dapat diubah, tegaskan pad
 dokumentasi bahwa kolom status berarti ``data terakhir diterima kurang dari
 \OfflineS{} detik lalu'', bukan ``sesi MQTT masih terbuka''.
 
-\subsection{Kalibrasi Turbidity Masih Memakai Nilai Contoh}
+\subsection{Kalibrasi TDS Masih Memakai Faktor Awal}
 
-\textbf{Gejala.} Titik kalibrasi B pada firmware, yaitu
-\TurbCalNtuB{} NTU pada \TurbCalMvB{} mV, belum berasal dari pengukuran sampel
-referensi. Titik A memakai keluaran air jernih sesuai datasheet
-(\TurbCalNtuA{} NTU pada \TurbCalMvA{} mV), sedangkan titik B hanya nilai contoh
-sampai sheet pengujian turbidity diisi.
+\textbf{Gejala.} Nilai \code{TDS_CAL_FACTOR} pada firmware masih bernilai awal
+\TdsCalFactor{}, jadi belum berasal dari pengukuran larutan referensi. Konversi
+tegangan ke ppm memakai polinomial pada suhu acuan 25~°C tanpa kompensasi suhu,
+karena sensor TDS analog tidak membawa pengukur suhu.
 
-\textbf{Dampak.} Nilai NTU absolut belum terverifikasi; yang dapat dipercaya baru
-arah dan besaran perubahannya. Ambang peringatan \TurbidityMaxNtu{} NTU juga belum
-mempunyai dasar pengukuran pada sistem ini, sehingga status ``air terlalu keruh''
-harus dibaca sebagai indikasi relatif, bukan kepastian kualitas air.
+\textbf{Dampak.} Nilai ppm absolut belum terverifikasi; yang dapat dipercaya baru
+arah dan besaran perubahannya. Ambang peringatan TDS \TdsMaxPpm{} ppm juga belum
+mempunyai dasar pengukuran pada sistem ini, sehingga notifikasi ``TDS terlalu
+tinggi'' harus dibaca sebagai indikasi relatif, bukan kepastian kualitas air.
+Selain itu, pembacaan dapat menyimpang bila suhu air berbeda jauh dari 25~°C
+karena tidak ada kompensasi suhu.
 
-\textbf{Rekomendasi.} Isi sheet Turbidity pada berkas data uji, ganti
-\code{TURB_CAL_NTU_B} dan \code{TURB_CAL_MV_B} di \file{config.h}, lalu selaraskan
-\file{preamble/facts.tex} dan \file{FACTS.md} agar \code{bin/verify-facts.sh} tetap
-lolos. Setelah itu verifikasi pada titik ketiga dan catat penyimpangannya.
+\textbf{Rekomendasi.} Isi sheet TDS pada berkas data uji, bandingkan pembacaan
+dengan larutan referensi, lalu ganti \code{TDS_CAL_FACTOR} di \file{config.h}
+dengan faktor hasil perbandingan itu. Selaraskan \file{preamble/facts.tex} dan
+\file{FACTS.md} agar \code{bin/verify-facts.sh} tetap lolos. Setelah itu verifikasi
+pada titik konsentrasi lain dan catat penyimpangannya.
 
 \section{Asumsi Lingkungan}
 

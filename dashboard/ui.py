@@ -109,7 +109,7 @@ def fmt_ph(value) -> str:
     return "—" if value is None or pd.isna(value) else f"{float(value):.2f}"
 
 
-def fmt_ntu(value) -> str:
+def fmt_tds(value) -> str:
     return "—" if value is None or pd.isna(value) else f"{float(value):.1f}"
 
 
@@ -250,9 +250,9 @@ def feed_chart(frame: pd.DataFrame, threshold: float) -> None:
 
 
 def water_charts(
-    frame: pd.DataFrame, ph_min: float, ph_max: float, ntu_max: float
+    frame: pd.DataFrame, ph_min: float, ph_max: float, tds_max: float
 ) -> None:
-    """pH and turbidity history with their alert limits (monitoring only)."""
+    """pH and TDS history with their alert limits (monitoring only)."""
     left, right = st.columns(2)
 
     ph_frame = frame.dropna(subset=["ph"]) if "ph" in frame.columns else frame.iloc[0:0]
@@ -281,35 +281,35 @@ def water_charts(
             st.altair_chart((band + line).properties(height=220), theme=None)
             st.caption(t("legend_ph_band", min=fmt_ph(ph_min), max=fmt_ph(ph_max)))
 
-    ntu_frame = (
-        frame.dropna(subset=["turbidity_ntu"])
-        if "turbidity_ntu" in frame.columns
+    tds_frame = (
+        frame.dropna(subset=["tds_ppm"])
+        if "tds_ppm" in frame.columns
         else frame.iloc[0:0]
     )
     with right:
-        st.caption(t("turbidity"))
-        if ntu_frame.empty:
-            empty_state("water", t("turbidity"), t("no_telemetry_range"))
+        st.caption(t("tds"))
+        if tds_frame.empty:
+            empty_state("water", t("tds"), t("no_telemetry_range"))
         else:
-            base = alt.Chart(ntu_frame).encode(
+            base = alt.Chart(tds_frame).encode(
                 x=alt.X("recorded_at:T", title=None),
                 tooltip=[
                     alt.Tooltip(
                         "recorded_at:T", title=t("time_col"), format="%d %b %H:%M"
                     ),
-                    alt.Tooltip("turbidity_ntu:Q", title=t("turbidity"), format=".1f"),
+                    alt.Tooltip("tds_ppm:Q", title=t("tds"), format=".1f"),
                 ],
             )
             line = base.mark_line(color=SECONDARY, strokeWidth=2).encode(
-                y=alt.Y("turbidity_ntu:Q", title=None, scale=alt.Scale(zero=False))
+                y=alt.Y("tds_ppm:Q", title=None, scale=alt.Scale(zero=False))
             )
             rule = (
-                alt.Chart(pd.DataFrame({"limit": [ntu_max]}))
+                alt.Chart(pd.DataFrame({"limit": [tds_max]}))
                 .mark_rule(color=WARNING, strokeDash=[4, 4])
                 .encode(y="limit:Q")
             )
             st.altair_chart((line + rule).properties(height=220), theme=None)
-            st.caption(t("legend_ntu_limit", max=fmt_ntu(ntu_max)))
+            st.caption(t("legend_tds_limit", max=fmt_tds(tds_max)))
 
 
 # --------------------------------------------------------------------------- #

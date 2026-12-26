@@ -35,7 +35,7 @@
 \newcommand{\PinSda}{21}
 \newcommand{\PinScl}{22}
 \newcommand{\PinPh}{34}
-\newcommand{\PinTurbidity}{35}
+\newcommand{\PinTds}{35}
 
 % --- I2C (config.h) -------------------------------------------------------
 \newcommand{\AddrRtc}{0x68}
@@ -65,32 +65,30 @@
 \newcommand{\MaxSchedules}{8}
 \newcommand{\PortionCycleMs}{1300}   % buka 1000 + settle 300
 
-% --- pH (config.h, kalibrasi diisi dari uji buffer) -----------------------
-\newcommand{\PhCalPhA}{6.86}
-\newcommand{\PhCalMvA}{1888.0}
+% --- pH (config.h, kalibrasi tiga titik diisi dari uji buffer) -------------
+\newcommand{\PhCalPhA}{6.85}
+\newcommand{\PhCalMvA}{1698.0}
 \newcommand{\PhCalPhB}{4.00}
-\newcommand{\PhCalMvB}{2320.0}
+\newcommand{\PhCalMvB}{2087.0}
+\newcommand{\PhCalPhC}{9.09}
+\newcommand{\PhCalMvC}{1275.0}
 
-% --- Turbidity (config.h, titik B masih placeholder) ----------------------
-\newcommand{\TurbIntervalMs}{3000}
-\newcommand{\TurbSamples}{5}
-\newcommand{\TurbDividerSer}{10000}
-\newcommand{\TurbDividerGnd}{20000}
-\newcommand{\TurbAdcMinMv}{150}
-\newcommand{\TurbAdcMaxMv}{3100}
-\newcommand{\TurbCalNtuA}{0.0}
-\newcommand{\TurbCalMvA}{4100.0}
-\newcommand{\TurbCalNtuB}{100.0}
-\newcommand{\TurbCalMvB}{3300.0}
-\newcommand{\TurbValidMin}{0}
-\newcommand{\TurbValidMax}{3000}
-% Rasio (R1+R2)/R2: tegangan pin dikali nilai ini untuk kembali ke sisi sensor.
-\newcommand{\TurbScale}{1.5}
+% --- TDS (config.h, sensor TDS analog SEN0171) ----------------------------
+\newcommand{\TdsIntervalMs}{3000}
+\newcommand{\TdsSamples}{5}
+\newcommand{\TdsAdcMinMv}{0}
+\newcommand{\TdsAdcMaxMv}{2500}
+\newcommand{\TdsCalFactor}{1.0}
+\newcommand{\TdsValidMin}{0}
+\newcommand{\TdsValidMax}{1000}
+\newcommand{\TdsMaxPpm}{500}   % ambang default platform (devices.tds_max_ppm)
+\newcommand{\TdsSupplyMin}{3.3}
+\newcommand{\TdsSupplyMax}{5.5}
+\newcommand{\TdsOutputMax}{2.3}
 
 % --- Ambang kualitas air (database/schema.sql) ----------------------------
 \newcommand{\PhMinDefault}{6.5}
 \newcommand{\PhMaxDefault}{8.0}
-\newcommand{\TurbidityMaxNtu}{50}
 
 % --- Servo (config.h) -----------------------------------------------------
 \newcommand{\ServoMinUs}{500}

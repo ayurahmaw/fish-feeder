@@ -6,7 +6,7 @@
 Node perangkat terdiri atas satu papan pengendali dan enam modul: sensor
 ultrasonik sebagai pengukur jarak, motor servo sebagai penggerak gate pakan, modul
 RTC sebagai penjaga waktu, LCD karakter sebagai penampil lokal, probe pH, dan
-sensor turbidity sebagai pemantau kualitas air.
+sensor TDS analog (SEN0171) sebagai pemantau kualitas air.
 \figref{fig:hw-block-diagram} menunjukkan hubungan antar blok beserta jenis
 antarmukanya. Semua modul berbagi ground yang sama; yang berbeda adalah jalur
 antarmukanya: sensor memakai dua GPIO diskret, servo memakai satu kanal PWM,
@@ -15,7 +15,7 @@ kualitas air memakai ADC1.
 
 \figuretikz[\linewidth]{hw-block-diagram}{Blok perangkat keras node: papan \BoardName{} dengan
 sensor ultrasonik, motor servo, modul RTC, LCD karakter, probe pH, dan sensor
-turbidity beserta jenis antarmukanya.}{fig:hw-block-diagram}
+TDS analog beserta jenis antarmukanya.}{fig:hw-block-diagram}
 
 Setiap modul diperiksa keberadaannya saat \code{setup()} dan setiap fungsi
 perangkat keras mengembalikan nilai yang dapat diperiksa pemanggilnya, sehingga
@@ -48,16 +48,15 @@ LCD1602 + backpack PCF8574 & 3.3 V & I\textsuperscript{2}C \AddrLcd{} atau
 \AddrLcdAlt & Alamat bergantung jumper backpack; dipindai otomatis. \\
 Modul pH DFRobot Gravity V2 & 5 V & AOUT analog (ADC1) & Keluaran modul 0--3.0 V,
 masuk langsung ke GPIO \PinPh{} tanpa pembagi; butuh bypass 100 nF. \\
-Sensor turbidity analog 5 V & 5 V & AOUT analog (ADC1) & Keluaran 0--4.5 V;
-wajib pembagi tegangan sebelum masuk GPIO \PinTurbidity. \\
-Resistor pembagi turbidity & -- & 10 k$\Omega$ dan 20 k$\Omega$ & Menurunkan
-keluaran 4.5 V menjadi 3.0 V pada pin ADC. \\
+Sensor TDS analog (SEN0171) & \TdsSupplyMin--\TdsSupplyMax{} V & AOUT analog (ADC1) &
+Keluaran analog 0--\TdsOutputMax{} V ke GPIO \PinTds{} langsung tanpa pembagi;
+butuh bypass 100 nF. \\
 Resistor pembagi & -- & 1 k$\Omega$ dan 2 k$\Omega$ & Menurunkan \code{ECHO} 5 V
 menjadi sekitar 3.3 V. \\
 Kapasitor elektrolit & 5 V & 470--1000 µF & Melintang VCC dan GND rel servo
 sebagai penahan lonjakan arus (bulk); bukan pengganti bypass 100 nF. \\
 Kapasitor keramik & 5 V & 100 nF, dua buah & Bypass di VCC--GND tiap modul analog
-(J3 pH dan J4 turbidity), dipasang sedekat mungkin dengan modulnya. \\
+(J3 pH dan J4 TDS), dipasang sedekat mungkin dengan modulnya. \\
 Sel koin CR2032 & 3 V & Soket DS3231 & Tanpa sel, jam kembali tidak valid setiap
 kali daya putus. \\
 \bottomrule
@@ -70,14 +69,15 @@ kali daya putus. \\
 
 \figref{fig:hw-schematic} menggambarkan sambungan listrik yang harus dibuat. Lima
 hal perlu ditekankan karena kelimanya adalah sumber kegagalan yang paling sering
-muncul pada prototipe: pembagi tegangan pada \code{ECHO}, pembagi tegangan pada
-turbidity, sumber daya servo, ground bersama, dan pembagian peran kapasitor (bulk
-470--1000 µF pada rel servo versus bypass 100 nF di tiap modul analog).
+muncul pada prototipe: pembagi tegangan pada \code{ECHO}, sambungan \code{AOUT}
+sensor TDS langsung ke pin ADC tanpa pembagi, sumber daya servo, ground bersama,
+dan pembagian peran kapasitor (bulk 470--1000 µF pada rel servo versus bypass
+100 nF di tiap modul analog).
 
-\figuretikz[\linewidth]{hw-schematic}{Skema rangkaian: pembagi tegangan pada jalur \code{ECHO} dan
-pada keluaran turbidity, sambungan probe pH ke ADC1, bus I\textsuperscript{2}C untuk DS3231
-dan LCD, jalur daya servo dengan kapasitor bulk 470--1000 µF, serta bypass 100 nF di tiap
-modul analog.}{fig:hw-schematic}
+\figuretikz[\linewidth]{hw-schematic}{Skema rangkaian: pembagi tegangan pada jalur \code{ECHO},
+sambungan \code{AOUT} sensor TDS langsung ke ADC1 tanpa pembagi, sambungan probe pH ke ADC1,
+bus I\textsuperscript{2}C untuk DS3231 dan LCD, jalur daya servo dengan kapasitor bulk
+470--1000 µF, serta bypass 100 nF di tiap modul analog.}{fig:hw-schematic}
 
 \subsection{Pembagi Tegangan pada ECHO}
 
@@ -105,23 +105,24 @@ Satu kapasitor bypass 100 nF dipasang melintang VCC dan GND modul, sedekat mungk
 dengan modulnya: tanpa itu lonjakan arus servo ikut terlihat sebagai derau pada
 pembacaan pH.
 
-\subsection{Pembagi Tegangan pada Turbidity}
+\subsection{Sensor TDS Analog}
 
-Modul turbidity analog bekerja pada 5 V dan mengeluarkan tegangan hingga 4.5 V.
-GPIO \PinTurbidity{} hanya menerima 3.3 V, jadi jalur \code{AOUT} wajib melewati
-pembagi: resistor \code{TURB_DIVIDER_R1} = \TurbDividerSer{} $\Omega$ seri dari
-\code{AOUT}, lalu resistor \code{TURB_DIVIDER_R2} = \TurbDividerGnd{} $\Omega$ ke
-ground, dan titik sambung masuk ke \PinTurbidity. Dengan rasio itu tegangan pin
-adalah $V_{pin} = V_s \times R_2/(R_1+R_2) = V_s / \TurbScale$, sehingga 4.5 V
-turun menjadi 3.0 V. Firmware mengembalikan nilai ke sisi sensor dengan mengalikan
-\TurbScale{} sebelum menerapkan kalibrasi. Modul ini juga memerlukan kapasitor
-bypass 100 nF melintang VCC dan GND, sedekat mungkin dengan modul, dengan alasan
-yang sama seperti probe pH: lonjakan arus servo tidak boleh masuk ke jalur AOUT.
+Sensor TDS analog (SEN0171) bekerja pada suplai \TdsSupplyMin--\TdsSupplyMax{} V
+dan mengeluarkan tegangan analog 0--\TdsOutputMax{} V, sehingga keluarannya dapat
+masuk langsung ke GPIO \PinTds{} tanpa pembagi. Spesifikasi dan rumus konversi
+mengacu pada DFRobot Gravity Analog TDS Sensor (SEN0244). Jalur \code{AOUT}
+disambung langsung ke \PinTds{} (ADC1); tidak ada resistor pembagi tegangan dan
+tidak ada skala balik pada pembacaan firmware. Pembagi tegangan lama yang pernah
+terpasang di jalur ini harus dilepas seluruhnya sebelum perakitan.
+
+Modul ini memerlukan kapasitor bypass 100 nF melintang VCC dan GND, sedekat
+mungkin dengan modul, dengan alasan yang sama seperti probe pH: lonjakan arus servo
+tidak boleh masuk ke jalur AOUT.
 
 \begin{warnbox}
-Pembagi turbidity dihitung untuk keluaran maksimum 4.5 V. Bila modul yang dipakai
-menghasilkan tegangan lebih tinggi, nilai resistor harus dihitung ulang; memberi
-4.5 V langsung ke pin ADC akan merusak pin.
+\code{AOUT} sensor TDS harus masuk langsung ke GPIO \PinTds{}. Jangan memasang
+pembagi tegangan di jalur ini; keluaran maksimum modul \TdsOutputMax{} V sudah
+aman untuk pin ADC, dan pembagi lama harus dilepas seluruhnya.
 \end{warnbox}
 
 \subsection{Daya Servo}
@@ -178,16 +179,15 @@ Open-drain; DS3231 dan LCD. \\
 \IicClock. \\
 \code{PIN_PH_ADC} & \PinPh & AOUT probe pH V2 & masuk & 3.3 V & ADC1;
 keluaran modul 0--3.0 V sehingga tanpa pembagi. \\
-\code{PIN_TURBIDITY_ADC} & \PinTurbidity & AOUT turbidity & masuk & 5 V dibagi &
-ADC1; wajib melalui pembagi \TurbDividerSer{} $\Omega$ / \TurbDividerGnd{}
-$\Omega$ sehingga 4.5 V menjadi 3.0 V. \\
+\code{PIN_TDS_ADC} & \PinTds & AOUT sensor TDS analog & masuk & 3.3 V &
+ADC1; \code{AOUT} 0--\TdsOutputMax{} V masuk langsung tanpa pembagi. \\
 \bottomrule
 \end{tabular}
 \end{table}
 
 Kedua sensor kualitas air memakai ADC1 pada pin masukan saja (34 dan 35), sehingga
 tidak ada konflik dengan aktuator. Pembacaan dilakukan bergantian setiap
-\PhIntervalMs{} ms untuk pH dan \TurbIntervalMs{} ms untuk turbidity; satu sampel
+\PhIntervalMs{} ms untuk pH dan \TdsIntervalMs{} ms untuk TDS; satu sampel
 ditambahkan per tick lalu nilai median lima sampel dipakai, sehingga pergantian
 kanal ADC tidak mengganggu perataan. Tegangan di luar jendela valid masing-masing
 sensor dianggap sebagai sensor terlepas, bukan sebagai nilai nol.
@@ -215,7 +215,7 @@ dan log serial. \\
 0, 2, 12, 15 & terlarang & Pin boot strapping; GPIO 2 sekaligus terhubung ke LED
 bawaan papan. \\
 34--39 & masukan saja & Tanpa pull-up internal dan tanpa keluaran; boleh untuk
-ADC, tidak untuk aktuator. GPIO 34 dan 35 dipakai probe pH dan turbidity. \\
+ADC, tidak untuk aktuator. GPIO 34 dan 35 dipakai probe pH dan TDS. \\
 20, 24, 28--31 & tidak tersedia & Tidak dibawa keluar pada modul 30 pin. \\
 2, 4, 12, 14, 15, 16, 17, 19, 23, 25, 26, 27, 32, 33, 36, 39 & tidak
 dipakai & Sisa pin modul yang bebas untuk penambahan, dengan memperhatikan baris di

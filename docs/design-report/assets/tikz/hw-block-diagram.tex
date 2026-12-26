@@ -1,6 +1,6 @@
 % Hardware block diagram — ESP32 autofeeder
-% Numbers from FACTS.md (GPIO 13/5/18/21/22, 34/35 ADC1, 1k+2k and 10k+20k dividers,
-% 50 Hz, 500-2400 us, 3.0/17.0 cm, I2C 0x68 / 0x27 / 0x3F).
+% Numbers from FACTS.md (GPIO 13/5/18/21/22, 34/35 ADC1, 1k+2k ECHO divider,
+% TDS AOUT direct to GPIO35, 50 Hz, 500-2400 us, 3.0/17.0 cm, I2C 0x68 / 0x27 / 0x3F).
 \documentclass[border=8pt]{standalone}
 \usepackage{xcolor}          % \definecolor must exist before colors.tex is read
 \input{preamble/colors}
@@ -123,8 +123,8 @@
 % --- water-quality sensors (ADC1, 5 V domain) ----------------------------
 \node[blk, minimum width=2.2cm, minimum height=1.15cm] (ph) at (6.40,11.95)
   {\textbf{pH probe V2}\\[1pt] AOUT 0--3.0\,V\\ no divider};
-\node[blk, minimum width=2.2cm, minimum height=1.25cm] (turb) at (6.40,10.55)
-  {\textbf{Turbidity}\\[1pt] AOUT 0--4.5\,V\\ 10k/20k divider};
+\node[blk, minimum width=2.2cm, minimum height=1.25cm] (tds) at (6.40,10.55)
+  {\textbf{TDS}\\[1pt] AOUT 0--2.3\,V\\ no divider};
 
 \draw[gpio] (7.50,11.95) -- (8.58,11.95);
 \draw[gpio] (7.50,10.55) -- (8.58,10.55);
@@ -230,7 +230,7 @@
 \draw[draw=ink, line width=0.8pt, fill=white] (9.98,0.81) rectangle (10.27,0.95);
 \draw[draw=ink, line width=0.8pt] (10.27,0.88) -- (10.55,0.88);
 \node[anchor=west, inner sep=1.5pt, font=\sffamily\small] at (10.65,0.88)
-  {1 k$\Omega$ + 2 k$\Omega$ divider};
+  {ECHO divider 1 k$\Omega$ + 2 k$\Omega$};
 \node[anchor=west, font=\sffamily\footnotesize, text=muted, inner sep=1.5pt]
   at (9.70,0.50) {no dot = not connected};
 

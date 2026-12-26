@@ -39,7 +39,7 @@ Topik lengkap = `feeder-ayurahmaw/<device_id>/<kind>`.
 | `PIN_SDA` | 21 | I²C SDA (DS3231 + LCD) |
 | `PIN_SCL` | 22 | I²C SCL |
 | `PIN_PH_ADC` | 34 | AOUT probe pH V2 (ADC1, input-only, tanpa divider) |
-| `PIN_TURBIDITY_ADC` | 35 | AOUT turbidity (ADC1, input-only, wajib pembagi 10k/20k) |
+| `PIN_TDS_ADC` | 35 | AOUT sensor TDS analog (ADC1, input-only, tanpa divider) |
 
 I²C: 100 kHz (tidak ada `Wire.setClock()`), alamat DS3231 `0x68`, LCD PCF8574 `0x27` (alternatif `0x3F`).
 
@@ -62,27 +62,39 @@ Nilai lama 5.0/25.0 sudah **tidak dipakai** (dimigrasi 2026-11-19).
 
 ### 3.1 pH (DFRobot Gravity Analog pH V2)
 
-- `PIN_PH_ADC` = 34 (ADC1_CH6), `PIN_TURBIDITY_ADC` = 35 (ADC1_CH7).
+- `PIN_PH_ADC` = 34 (ADC1_CH6), `PIN_TDS_ADC` = 35 (ADC1_CH7).
 - `PH_INTERVAL_MS` = 3000, `PH_SAMPLES` = 5 → median 15 detik.
-- Kalibrasi dua titik (hasil uji buffer 2026-12-07, VCC 5 V tanpa kapasitor):
-  `PH_CAL_PH_A` = 6.86 @ `PH_CAL_MV_A` = 1888.0 mV;
-  `PH_CAL_PH_B` = 4.00 @ `PH_CAL_MV_B` = 2320.0 mV;
-  slope ≈ -151 mV/pH.
+- Kalibrasi tiga titik (buffer nominal 4.01/6.86/9.18; pH referensi dari pH meter
+  4.00/6.85/9.09 pada buffer 9.18 baru; uji 2026-12-26, VCC 5 V tanpa kapasitor,
+  median 10 bacaan):
+  `PH_CAL_PH_A` = 6.85 @ `PH_CAL_MV_A` = 1698.0 mV (titik batas segmen);
+  `PH_CAL_PH_B` = 4.00 @ `PH_CAL_MV_B` = 2087.0 mV;
+  `PH_CAL_PH_C` = 9.09 @ `PH_CAL_MV_C` = 1275.0 mV (30 bacaan stabil).
+- Konversi piecewise-linear di `PH_CAL_MV_A`: segmen asam 4.00–6.85
+  (slope ≈ -136,49 mV/pH) untuk mV ≥ 1698, segmen basa 6.85–9.09
+  (slope ≈ -188,84 mV/pH) untuk mV < 1698; luar rentang diekstrapolasi.
+- Kecocokan model tiga titik: rata-rata error rate 0,47%, error absolut maksimum
+  0,081 pH → status KONSISTEN.
+- Tabel uji terpisah: `Data Uji Excel.xlsx`, sheet `Kalibrasi pH`.
 - `PH_ADC_MIN_MV` = 100, `PH_ADC_MAX_MV` = 3200; di luar itu `ph`/`ph_mv` dihilangkan.
 - Tidak ada pengukuran/kompensasi suhu.
 
-### 3.2 Turbidity (modul analog 5 V, SEN0189-compatible)
+### 3.2 TDS — sensor TDS analog (SEN0171)
 
-- `PIN_TURBIDITY_ADC` = 35 (ADC1_CH7).
-- `TURB_INTERVAL_MS` = 3000, `TURB_SAMPLES` = 5 → median 15 detik.
-- Pembagi: `TURB_DIVIDER_R1` = 10000 Ω (seri), `TURB_DIVIDER_R2` = 20000 Ω (ke GND);
-  `V_pin = V_s × R2/(R1+R2)`, jadi 4.5 V → 3.0 V. Firmware mengalikan balik dengan **1.5**.
-- `TURB_ADC_MIN_MV` = 150, `TURB_ADC_MAX_MV` = 3100 (tegangan pin).
-- Kalibrasi dua titik: `TURB_CAL_NTU_A` = 0.0 @ `TURB_CAL_MV_A` = 4100.0 mV (air jernih,
-  datasheet 4.1 ± 0.3 V); `TURB_CAL_NTU_B` = 100.0 @ `TURB_CAL_MV_B` = 3300.0 mV
-  (**placeholder — ganti hasil uji sampel**).
-- Hasil NTU dibatasi `TURB_VALID_MIN_NTU` = 0 … `TURB_VALID_MAX_NTU` = 3000.
-- Tidak ada kompensasi suhu.
+- Label komponen: `sensor TDS analog (SEN0171)`. Spesifikasi dan rumus mengacu pada
+  DFRobot Gravity Analog TDS Sensor (SEN0244): suplai 3.3–5.5 V, keluaran analog
+  0–2.3 V, rentang 0–1000 ppm, akurasi ±10% F.S. pada 25 °C, tanpa sensor suhu.
+- `PIN_TDS_ADC` = 35 (ADC1_CH7). `AOUT` masuk **langsung** ke GPIO35 tanpa divider;
+  tidak ada pembagi tegangan dan tidak ada skala balik di firmware.
+- `TDS_INTERVAL_MS` = 3000, `TDS_SAMPLES` = 5 → median 15 detik.
+- `TDS_ADC_MIN_MV` = 0, `TDS_ADC_MAX_MV` = 2500 (tegangan pin, tanpa skala).
+- Konversi pada 25 °C, dengan `V = mV/1000`:
+  `raw = (133.42*V^3 - 255.86*V^2 + 857.39*V) * 0.5`;
+  `ppm = raw * TDS_CAL_FACTOR`, `TDS_CAL_FACTOR` = 1.0; hasil dibatasi
+  `TDS_VALID_MIN_PPM` = 0.0 … `TDS_VALID_MAX_PPM` = 1000.0.
+- Contoh: 1000 mV (`V` = 1.000) → 367.5 ppm.
+- Tidak ada kompensasi suhu; firmware mengasumsikan 25 °C.
+- Ambang default platform `devices.tds_max_ppm` = 500 ppm.
 
 ---
 
@@ -96,7 +108,7 @@ Nilai lama 5.0/25.0 sudah **tidak dipakai** (dimigrasi 2026-11-19).
 | `TELEMETRY_INTERVAL_MS` | 15000 ms | publish telemetry |
 | `SENSOR_INTERVAL_MS` | 2000 ms | sampling HC-SR04 |
 | `PH_INTERVAL_MS` | 3000 ms | sampling ADC probe pH |
-| `TURB_INTERVAL_MS` | 3000 ms | sampling ADC sensor turbidity |
+| `TDS_INTERVAL_MS` | 3000 ms | sampling ADC sensor TDS |
 | `DISPLAY_INTERVAL_MS` | 500 ms | refresh LCD |
 | `DISPLAY_PAGE_MS` | 4000 ms | ganti halaman LCD saat ada error |
 | `MQTT_RETRY_MS` | 5000 ms | jeda percobaan connect |
@@ -147,12 +159,12 @@ telemetry; kalau manual, publish telemetry lalu ack.
 ```
 setup():
   Serial.begin(115200) — delay 300 ms
-  hw::begin(): I2C scan, ADC pH (GPIO34) + ADC turbidity (GPIO35), 12-bit, 12 dB,
+  hw::begin(): I2C scan, ADC pH (GPIO34) + ADC TDS (GPIO35), 12-bit, 12 dB,
                TRIG/ECHO, servo attach (closed), DS3231 probe, LCD probe 0x27→0x3F
   proto::begin(): NVS load threshold, fireDate, fireMask, schedules
   net::begin(): WiFi STA, device id dari MAC, hostname, scan, client.setServer, buffer 1024,
                 keepAlive 60, socketTimeout 10, callback
-  splash LCD 3000 ms, ukur pH, ukur turbidity, ukur jarak
+  splash LCD 3000 ms, ukur pH, ukur TDS, ukur jarak
 
 loop():
   net::tick()
@@ -163,7 +175,7 @@ loop():
   feedTick()
   sensorTick()   2000 ms
   phTick()       3000 ms
-  turbTick()     3000 ms
+  tdsTick()      3000 ms
   scheduleTick() 1000 ms
   telemetryTick() 15000 ms
   displayTick()  500 ms
@@ -183,11 +195,13 @@ loop():
 
 telemetry:
 ```json
-{"device":"feeder-64008c","state":"idle","distance_cm":10.0,"feed_level_pct":50,"ph":7.02,"ph_mv":1523,"turbidity_ntu":18.4,"turbidity_mv":3950,"ts":"2026-11-19T13:00:00"}
+{"device":"feeder-64008c","state":"idle","distance_cm":10.0,"feed_level_pct":50,"ph":7.02,"ph_mv":1523,"tds_ppm":367.5,"tds_mv":1000,"ts":"2026-11-19T13:00:00"}
 ```
 `state` ∈ `idle|feeding|error` (`error` bila jarak invalid). Field dihilangkan bila tidak diketahui.
-`ph`/`ph_mv` opsional (hilang bila probe invalid), `turbidity_ntu`/`turbidity_mv` opsional
-(hilang bila tegangan pin di luar 150–3100 mV). Keempatnya disimpan di tabel `telemetry`.
+`ph`/`ph_mv` opsional (hilang bila probe invalid). `tds_ppm` (dibulatkan satu desimal;
+parser menerima alias `tds` dan `ppm`, batas 0–1000) serta `tds_mv` (integer mV terukur
+di GPIO35 tanpa skala; alias `tdsMv`) opsional (hilang bila tegangan pin di luar
+0–2500 mV). Keempatnya disimpan di tabel `telemetry`.
 
 ack:
 ```json
@@ -252,9 +266,11 @@ Alert (`handlers.evaluate_feed_alerts`): `pct <= 0` → `feed_empty` (critical);
 `has_open_notification` sebelum insert.
 
 Alert kualitas air (`handlers.evaluate_water_alerts`, ambang di `devices`, tidak dikirim ke device):
-`ph < ph_min` → `ph_low`; `ph > ph_max` → `ph_high`; `turbidity_ntu > turbidity_max_ntu` →
-`turbidity_high`; nilai normal menutup notifikasi terkait. Default 6.5 / 8.0 / 50 NTU.
-Halaman Status menampilkan kartu pH & NTU, Live menampilkan grafik keduanya.
+`ph < ph_min` → `ph_low`; `ph > ph_max` → `ph_high`; `tds_ppm > tds_max_ppm` →
+`tds_high`; nilai normal menutup notifikasi terkait. Default 6.5 / 8.0 / 500 ppm.
+Judul dan pesan alert `tds_high` (Indonesia): judul `TDS terlalu tinggi`, pesan
+`TDS {ppm:.1f} ppm melebihi batas {limit:.0f} ppm.`
+Halaman Status menampilkan kartu pH & TDS, Live menampilkan grafik keduanya.
 
 ---
 
@@ -265,13 +281,14 @@ Halaman Status menampilkan kartu pH & NTU, Live menampilkan grafik keduanya.
 `commands.command_id`.
 
 Kolom kualitas air:
-- `devices.ph_min` 6.5, `devices.ph_max` 8.0, `devices.turbidity_max_ntu` 50 (ambang platform).
-- `telemetry.ph`, `telemetry.ph_mv`, `telemetry.turbidity_ntu`, `telemetry.turbidity_mv`.
-- `notifications.type` menerima `ph_low`, `ph_high`, `turbidity_high` (total tujuh nilai).
-- View menambah `ph`, `ph_mv`, `turbidity_ntu`, `turbidity_mv`, `ph_min`, `ph_max`,
-  `turbidity_max_ntu`, `is_ph_low`, `is_ph_high`, `is_turbidity_high`.
-- Migrasi idempoten: `ALTER TABLE` kolom baru, rebuild `notifications` (CHECK lama), lalu
-  buat ulang view (schema.sql tidak dijalankan pada DB lama).
+- `devices.ph_min` 6.5, `devices.ph_max` 8.0, `devices.tds_max_ppm` 500 (ambang platform).
+- `telemetry.ph`, `telemetry.ph_mv`, `telemetry.tds_ppm`, `telemetry.tds_mv`.
+- `notifications.type` menerima `ph_low`, `ph_high`, `tds_high` (total tujuh nilai).
+- View menambah `ph`, `ph_mv`, `tds_ppm`, `tds_mv`, `ph_min`, `ph_max`, `tds_max_ppm`,
+  `is_ph_low`, `is_ph_high`, `is_tds_high`.
+- Migrasi idempoten untuk DB lama: `ALTER TABLE` kolom baru, rebuild `notifications`
+  (CHECK lama; jenis notifikasi lama yang setara dipetakan ke `tds_high`), lalu buat ulang
+  view (kolom lama dihapus setelah view dibuat; schema.sql tidak dijalankan pada DB lama).
 
 Kardinalitas:
 - `devices` 1 : N `telemetry` (CASCADE)
@@ -292,8 +309,9 @@ Temuan (untuk Bab 9, jangan "diperbaiki"):
 2. `feeding_logs.schedule_id` tidak pernah diisi (`insert_scheduled_feeding_log` menulis NULL).
 3. `commands.status = 'pending'` ada di CHECK dan sweep, tetapi `insert_command` selalu menulis `sent`.
 4. `DEVICE_OFFLINE_SEC` (45 s) ada karena broker tertanam tidak menutup sesi client yang diam.
-5. `TURB_CAL_NTU_B`/`TURB_CAL_MV_B` masih placeholder contoh; NTU absolut belum terverifikasi
-   sampai sheet Turbidity diisi dan `config.h` + `facts.tex` diselaraskan.
+5. `TDS_CAL_FACTOR` = 1.0 masih nilai bawaan; pembacaan ppm absolut belum terverifikasi
+   sampai sheet TDS diisi dan `config.h` + `facts.tex` diselaraskan (rentang 0–1000 ppm,
+   akurasi ±10% F.S.).
 
 ---
 

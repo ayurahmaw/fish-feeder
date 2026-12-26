@@ -36,15 +36,15 @@ struct PhReading {
 PhReading readPh();
 void resetPhFilter();
 
-struct TurbidityReading {
+struct TdsReading {
   bool valid;  // false bila sensor tidak terpasang atau tegangan di luar rentang
-  float ntu;   // < 0 saat invalid
-  float mv;    // tegangan sisi sensor (mV, sudah dikembalikan dari pembagi)
+  float ppm;   // < 0 saat invalid
+  float mv;    // tegangan pin langsung di GPIO35 (mV, tanpa pembagi)
 };
 
 // Satu sampel ADC ditambahkan per pemanggilan (pola sama dengan readPh).
-TurbidityReading readTurbidity();
-void resetTurbidityFilter();
+TdsReading readTds();
+void resetTdsFilter();
 
 bool clockValid();
 void clockNow(int &y, int &mo, int &d, int &h, int &mi, int &s);

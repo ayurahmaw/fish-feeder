@@ -17,10 +17,10 @@ and monitoring, running entirely in one Python process before the real ESP32 fir
   ingests device traffic, alert evaluation, ack correlation, the timeout sweeper, an embedded
   SQLite database, and the Streamlit monitoring/control UI.
 - **`firmware/esp32_feeder/`** — Arduino IDE sketch for the real device: HC-SR04 level sensing,
-  pH probe (GPIO34) and analog turbidity sensor (GPIO35, 10k/20k divider), SG90 gate,
-  DS3231 clock, LCD1602 status display, local schedules, full ACK coverage.
+  pH probe (GPIO34) and sensor TDS analog (SEN0171) on GPIO35 (AOUT 0–2.3 V direct, no divider),
+  SG90 gate, DS3231 clock, LCD1602 status display, local schedules, full ACK coverage.
 - **`sim.js`** — stands in for the ESP32: stable client id, birth/LWT, periodic telemetry
-  (feed level + drifting pH/NTU), feed-level tracking, manual-feed acks.
+  (feed level + drifting pH/TDS), feed-level tracking, manual-feed acks.
 - **`database/`** — SQLite schema + example queries.
 - **Node-RED** — alternative visual simulator (`flows.json`), connects to the same broker.
 
@@ -36,7 +36,7 @@ seeded `feeder01`.
 
 ```
 feeder/<device>/state       device → platform  device-initiated events (scheduled_feed)
-feeder/<device>/telemetry   device → platform  periodic status ticks (feed level, pH, turbidity)
+feeder/<device>/telemetry   device → platform  periodic status ticks (feed level, pH, TDS)
 feeder/<device>/status      LWT: online/offline (retained)
 feeder/<device>/command     platform → device  all commands (manual feed, set schedule, sync RTC)
 feeder/<device>/ack         device → platform  command acknowledgement
@@ -45,6 +45,9 @@ feeder/<device>/ack         device → platform  command acknowledgement
 Messages are JSON; every command carries a `command_id` so acks can be matched.
 The ESP32 runs the daily schedules itself and reports each execution on `state`, which is how
 scheduled feeds reach the History tab (see `CONTEXT.md` §10.6).
+Telemetry carries `ph`/`ph_mv` and `tds_ppm`/`tds_mv` (e.g. `"tds_ppm": 367.5, "tds_mv": 1000`),
+omitted when the reading is invalid; the TDS alert threshold is `devices.tds_max_ppm` (default
+500 ppm, alert type `tds_high`) and is evaluated platform-side only.
 Command types: `manual_feed`, `set_schedule`, `set_threshold`, `set_rtc`, `get_state`.
 See `CONTEXT.md` §10 for the full contract.
 
@@ -124,8 +127,9 @@ timeline, risks, and operational commands.
 |------|---------|
 | **`CONTEXT.md`** | The complete PRD (requirements + design + flows + ops) |
 | `dashboard/README.md` | How the app is put together and how to run it |
-| `database/schema.sql` · `database/example_queries.sql` | Executable schema + example queries |
-| **`docs/design-report/`** | The full design document (LaTeX → PDF) and all diagram assets |
+ | `database/schema.sql` · `database/example_queries.sql` | Executable schema + example queries |
+ | **`docs/design-report/`** | The full design document (LaTeX → PDF) and all diagram assets |
+ | **`docs/laporan-hasil-kalibrasi-dan-data-uji.md`** | Laporan kalibrasi tiga titik pH, data mentah, uji kecocokan, dan verifikasi pasca-flash (salinan ringkas di sheet `Laporan Kalibrasi`) |
 
 ### Design report — `docs/design-report/`
 
@@ -135,8 +139,8 @@ diagram labels. Built from source, not exported from a word processor.
 
 ```
 docs/design-report/
-├── out/laporan-desain-sistem.pdf     ← read this (59 pp, cover + TOC)
-├── out/lampiran-desain-sistem.pdf    ← appendix mode (55 pp, figures A.1, B.1, …)
+├── out/laporan-desain-sistem.pdf     ← read this (65 pp, cover + TOC)
+├── out/lampiran-desain-sistem.pdf    ← appendix mode (61 pp, figures A.1, B.1, …)
 ├── main-standalone.tex               ← entry point: full document
 ├── main-appendix.tex                 ← entry point: appendix numbering, no cover
 ├── report-body.tex                   ← shared body, used by both entry points

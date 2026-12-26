@@ -19,7 +19,7 @@ pakan darurat saat dibutuhkan. Rancangan ini menjawab keduanya dengan satu node
 perangkat dan satu platform pemantauan. Node berbasis \BoardName{} mengukur jarak
 permukaan pakan di hopper dengan sensor ultrasonik, menggerakkan gate pakan dengan
 motor servo, menjalankan jadwal harian secara mandiri, dan membaca pH serta
-kekeruhan air sebagai pemantauan kualitas air. Platform berjalan
+total dissolved solids (TDS) air sebagai pemantauan kualitas air. Platform berjalan
 sebagai satu proses Python yang memuat broker MQTT, worker ingesti, sweeper, basis
 data SQLite, dan dashboard Streamlit.
 
@@ -48,7 +48,7 @@ kode yang benar-benar berjalan:
         perintah dan penandaan \code{timeout} setelah \CmdTimeoutS{} detik;
   \item platform terpadu dalam satu proses Python, tanpa layanan eksternal yang
         harus dipasang lebih dahulu;
-  \item pemantauan pH dan kekeruhan air pada dashboard, lengkap dengan ambang
+  \item pemantauan pH dan TDS air pada dashboard, lengkap dengan ambang
         peringatan, tanpa aktuasi apa pun ke perangkat;
   \item skema basis data relasional berisi \NumTables{} tabel dan satu view agregat;
   \item dua jalur penjadwalan yang saling melengkapi: jadwal lokal di perangkat
@@ -59,8 +59,8 @@ kode yang benar-benar berjalan:
 \section{Ruang Lingkup dan Batasan}
 
 Rancangan mencakup perangkat keras node beserta pembagian pin dan catatan dayanya
-(termasuk probe pH dan sensor turbidity), firmware \FwVersion{} pada folder
-\file{firmware/esp32_feeder}, platform pada folder
+termasuk probe pH dan sensor TDS (SEN0171); firmware \FwVersion{} pada folder
+\file{firmware/esp32_feeder}; platform pada folder
 \file{dashboard} (broker tertanam, worker, sweeper, lapisan basis data, dan
 \NumPages{} halaman dashboard), skema basis data pada \file{database/schema.sql},
 serta kontrak protokol MQTT yang mengikat keduanya.
@@ -81,11 +81,12 @@ Batasan berikut diambil secara sadar dan berlaku untuk seluruh dokumen.
   \item \textbf{Jaringan lokal tunggal.} Alamat host dapat berubah karena DHCP,
         sehingga alamat broker diisi pada berkas \file{secrets.h} yang tidak ikut
         disimpan di repositori.
-  \item \textbf{Bukan penelitian biologis.} pH dan kekeruhan diukur sebagai
+  \item \textbf{Bukan penelitian biologis.} pH dan TDS diukur sebagai
         pemantauan sistem, tetapi hubungannya dengan kesehatan ikan, pertumbuhan
         tanaman, atau kualitas air secara biologis tidak diteliti dan tidak diuji.
-        Kalibrasi turbidity masih memakai nilai contoh sampai pengujian sampel
-        dilakukan.
+        Kalibrasi TDS belum dilakukan: faktor kalibrasi masih memakai nilai bawaan
+        \TdsCalFactor{} dan pengujian sampel pada sheet TDS belum diisi. Firmware
+        mengasumsikan suhu 25~$^\circ$C tanpa kompensasi suhu.
 \end{itemize}
 
 \section{Daftar Istilah}
@@ -123,13 +124,14 @@ portion & Satuan porsi: satu kali gate terbuka selama \PortionOpenMs{} ms. Satu
 perintah dibatasi 1 sampai 10 porsi. \\
 kalibrasi & Dua jarak acuan sensor, \HopperFull{} cm saat penuh dan \HopperEmpty{}
 cm saat kosong, untuk mengubah jarak menjadi persentase; istilah yang sama dipakai
-untuk dua titik acuan pH dan turbidity. \\
-turbidity & Kekeruhan air yang diukur dari tegangan keluaran modul optik; makin
-keruh, makin rendah tegangannya. \\
-NTU & \emph{Nephelometric Turbidity Unit}, satuan kekeruhan hasil konversi dua titik
-pada firmware. \\
+untuk tiga titik acuan pH dan faktor kalibrasi TDS. \\
+TDS & \emph{Total Dissolved Solids}, padatan terlarut total dalam air yang diukur
+dari tegangan keluaran sensor TDS analog; makin tinggi padatan terlarut, makin tinggi
+tegangannya. \\
+ppm & \emph{parts per million} (bagian per sejuta), satuan TDS hasil konversi
+tegangan sensor pada firmware. \\
 ADC1 & Kelompok kanal ADC ESP32 yang tetap dapat dipakai saat WiFi aktif; dipakai
-probe pH dan sensor turbidity. \\
+probe pH dan sensor TDS analog. \\
 WAL & \emph{Write-Ahead Logging}, mode jurnal SQLite yang memungkinkan pembaca dan
 penulis bekerja bersamaan pada satu berkas. \\
 sweeper & Thread berkala yang menandai perintah tanpa ack sebagai \code{timeout}
@@ -143,7 +145,7 @@ dan perangkat yang berhenti mengirim data sebagai offline. \\
 Sistem terdiri atas dua proses yang bertemu di satu broker. Proses pertama adalah
 node perangkat: satu sketch Arduino berbentuk super-loop tanpa \code{delay()}, yang
 membaca sensor jarak tiap \SensorMs{} ms, membaca pH tiap \PhIntervalMs{} ms dan
-turbidity tiap \TurbIntervalMs{} ms, menggerakkan servo sebagai state machine,
+TDS tiap \TdsIntervalMs{} ms, menggerakkan servo sebagai state machine,
 menjalankan jadwal harian dari clock lokal, dan mempublikasikan telemetri tiap
 \TelemetryMs{} ms ke topik \topic{telemetry}. Proses kedua adalah platform: satu
 proses Python yang menjalankan broker MQTT tertanam pada \code{\BrokerBind}, worker

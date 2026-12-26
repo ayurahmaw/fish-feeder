@@ -42,10 +42,10 @@ float phHistory[PH_SAMPLES];
 int phStored = 0;
 int phNext = 0;
 
-// Riwayat tegangan turbidity di pin ADC (mV) untuk median berjalan.
-float turbHistory[TURB_SAMPLES];
-int turbStored = 0;
-int turbNext = 0;
+// Riwayat tegangan TDS di pin ADC (mV) untuk median berjalan.
+float tdsHistory[TDS_SAMPLES];
+int tdsStored = 0;
+int tdsNext = 0;
 
 int64_t daysFromCivil(int y, unsigned m, unsigned d) {
   y -= m <= 2;
@@ -105,42 +105,38 @@ float readOnce() {
   return cm;
 }
 
+// Kalibrasi tiga titik: segmen asam (B-A) untuk mV >= mV_A dan segmen basa
+// (C-A) untuk mV < mV_A. Titik A (pH 6,86) adalah batas kedua segmen.
 float phFromMv(float mv) {
-  const float spanMv = PH_CAL_MV_B - PH_CAL_MV_A;
+  const bool acidSide = mv >= PH_CAL_MV_A;
+  const float spanMv =
+      acidSide ? PH_CAL_MV_A - PH_CAL_MV_B : PH_CAL_MV_C - PH_CAL_MV_A;
   if (fabsf(spanMv) < 1.0f) {
     return -1.0f;
   }
-  const float ph =
-      PH_CAL_PH_A + (mv - PH_CAL_MV_A) * (PH_CAL_PH_B - PH_CAL_PH_A) / spanMv;
+  const float spanPh =
+      acidSide ? PH_CAL_PH_A - PH_CAL_PH_B : PH_CAL_PH_C - PH_CAL_PH_A;
+  const float ph = PH_CAL_PH_A + (mv - PH_CAL_MV_A) * spanPh / spanMv;
   if (ph < PH_VALID_MIN || ph > PH_VALID_MAX) {
     return -1.0f;
   }
   return ph;
 }
 
-// Tegangan di pin ADC masih melewati pembagi; kembalikan ke sisi sensor.
-float turbiditySensorMv(float pinMv) {
-  const float ratio =
-      static_cast<float>(TURB_DIVIDER_R1 + TURB_DIVIDER_R2) / TURB_DIVIDER_R2;
-  return pinMv * ratio;
-}
-
-// Dua titik: makin keruh, makin rendah tegangan. Hasil di-clamp ke rentang
-// valid supaya air yang lebih jernih dari titik A tidak dilaporkan negatif.
-float ntuFromMv(float sensorMv) {
-  const float spanMv = TURB_CAL_MV_B - TURB_CAL_MV_A;
-  if (fabsf(spanMv) < 1.0f) {
-    return -1.0f;
+// Formula pabrikan pada 25 C, tanpa kompensasi suhu:
+// V = mV/1000; raw = (133.42*V^3 - 255.86*V^2 + 857.39*V) * 0.5;
+// ppm = raw * TDS_CAL_FACTOR. Hasil di-clamp ke rentang valid 0..1000 ppm.
+float tdsFromMv(float mv) {
+  const float v = mv / 1000.0f;
+  const float raw = (133.42f * v * v * v - 255.86f * v * v + 857.39f * v) * 0.5f;
+  float ppm = raw * TDS_CAL_FACTOR;
+  if (ppm < TDS_VALID_MIN_PPM) {
+    ppm = TDS_VALID_MIN_PPM;
   }
-  float ntu = TURB_CAL_NTU_A +
-              (sensorMv - TURB_CAL_MV_A) * (TURB_CAL_NTU_B - TURB_CAL_NTU_A) / spanMv;
-  if (ntu < TURB_VALID_MIN_NTU) {
-    ntu = TURB_VALID_MIN_NTU;
+  if (ppm > TDS_VALID_MAX_PPM) {
+    ppm = TDS_VALID_MAX_PPM;
   }
-  if (ntu > TURB_VALID_MAX_NTU) {
-    ntu = TURB_VALID_MAX_NTU;
-  }
-  return ntu;
+  return ppm;
 }
 
 String pad16(const String &text) {
@@ -187,9 +183,9 @@ void begin() {
   analogReadMilliVolts(PIN_PH_ADC);  // buang sampel pertama setelah set atenuasi
   Serial.printf("[ph] ADC siap di GPIO%d\n", PIN_PH_ADC);
 
-  pinMode(PIN_TURBIDITY_ADC, INPUT);
-  analogReadMilliVolts(PIN_TURBIDITY_ADC);
-  Serial.printf("[turb] ADC siap di GPIO%d\n", PIN_TURBIDITY_ADC);
+  pinMode(PIN_TDS_ADC, INPUT);
+  analogReadMilliVolts(PIN_TDS_ADC);
+  Serial.printf("[tds] ADC siap di GPIO%d\n", PIN_TDS_ADC);
 
   pinMode(PIN_TRIG, OUTPUT);
   pinMode(PIN_ECHO, INPUT);
@@ -342,32 +338,33 @@ void resetPhFilter() {
   phNext = 0;
 }
 
-TurbidityReading readTurbidity() {
-  TurbidityReading out;
+TdsReading readTds() {
+  TdsReading out;
   out.valid = false;
-  out.ntu = -1.0f;
-  const float pinMv = static_cast<float>(analogReadMilliVolts(PIN_TURBIDITY_ADC));
-  out.mv = turbiditySensorMv(pinMv);
+  out.ppm = -1.0f;
+  // AOUT 0-2,3 V masuk langsung ke GPIO35, tanpa pembagi.
+  const float pinMv = static_cast<float>(analogReadMilliVolts(PIN_TDS_ADC));
+  out.mv = pinMv;
 
-  // Di luar rentang = modul tidak terpasang, kabel lepas, atau ADC jenuh.
-  if (pinMv < TURB_ADC_MIN_MV || pinMv > TURB_ADC_MAX_MV) {
+  // Di luar rentang = sensor tidak terpasang, kabel lepas, atau wiring fault.
+  if (pinMv < TDS_ADC_MIN_MV || pinMv > TDS_ADC_MAX_MV) {
     return out;
   }
 
-  turbHistory[turbNext] = pinMv;
-  turbNext = (turbNext + 1) % TURB_SAMPLES;
-  if (turbStored < TURB_SAMPLES) {
-    turbStored++;
+  tdsHistory[tdsNext] = pinMv;
+  tdsNext = (tdsNext + 1) % TDS_SAMPLES;
+  if (tdsStored < TDS_SAMPLES) {
+    tdsStored++;
   }
 
   // Median berjalan, pola sama dengan readPh().
-  float sorted[TURB_SAMPLES];
-  for (int i = 0; i < turbStored; i++) {
-    sorted[i] = turbHistory[i];
+  float sorted[TDS_SAMPLES];
+  for (int i = 0; i < tdsStored; i++) {
+    sorted[i] = tdsHistory[i];
   }
-  for (int i = 0; i < turbStored - 1; i++) {
+  for (int i = 0; i < tdsStored - 1; i++) {
     int smallest = i;
-    for (int j = i + 1; j < turbStored; j++) {
+    for (int j = i + 1; j < tdsStored; j++) {
       if (sorted[j] < sorted[smallest]) {
         smallest = j;
       }
@@ -379,15 +376,15 @@ TurbidityReading readTurbidity() {
     }
   }
 
-  out.mv = turbiditySensorMv(sorted[turbStored / 2]);
-  out.ntu = ntuFromMv(out.mv);
-  out.valid = out.ntu >= 0.0f;
+  out.mv = sorted[tdsStored / 2];
+  out.ppm = tdsFromMv(out.mv);
+  out.valid = out.ppm >= TDS_VALID_MIN_PPM;
   return out;
 }
 
-void resetTurbidityFilter() {
-  turbStored = 0;
-  turbNext = 0;
+void resetTdsFilter() {
+  tdsStored = 0;
+  tdsNext = 0;
 }
 
 bool clockValid() { return rtcReady || ramClockSet; }

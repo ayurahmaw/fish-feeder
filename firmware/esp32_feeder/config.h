@@ -62,7 +62,7 @@
 // Sensor kualitas air memakai ADC1: ADC2 tidak bisa dipakai saat WiFi aktif.
 // Keduanya input-only, jadi hanya untuk AOUT sensor.
 #define PIN_PH_ADC 34
-#define PIN_TURBIDITY_ADC 35
+#define PIN_TDS_ADC 35
 
 // ===========================================================================
 // Servo gate (SG90)
@@ -88,7 +88,7 @@
 #define SENSOR_SAMPLES 5
 
 // ===========================================================================
-// pH probe (DFRobot Gravity Analog pH V2) — kalibrasi dua titik
+// pH probe (DFRobot Gravity Analog pH V2) — kalibrasi tiga titik
 // ===========================================================================
 // Satu sampel ADC per tick; median 5 x 3 detik = 15 detik perataan.
 #define PH_INTERVAL_MS 3000UL
@@ -99,39 +99,42 @@
 #define PH_VALID_MIN 0.0f
 #define PH_VALID_MAX 14.0f
 
-// Hasil uji buffer 2026-12-07 (VCC 5 V, tanpa kapasitor):
-// pH 6,86 -> 1888 mV; pH 4,00 -> 2320 mV; slope -151 mV/pH.
-#define PH_CAL_PH_A 6.86f
-#define PH_CAL_MV_A 1888.0f
+// Kalibrasi 2026-12-26 (VCC 5 V; buffer nominal 4,01 / 6,86 / 9,18; pH
+// referensi dari pH meter: 4,00 / 6,85 / 9,09 pada buffer 9,18 baru).
+// Median 10 bacaan terakhir: pH 4,00 -> 2087 mV (B); pH 6,85 -> 1698 mV
+// (A, titik batas segmen); pH 9,09 -> 1275 mV (C, 30 bacaan stabil std
+// 3,5 mV). Segmen asam 4,00-6,85: -136,49 mV/pH; segmen basa 6,85-9,09:
+// -188,84 mV/pH. Nilai tengah A dipakai bersama kedua segmen; bacaan di
+// luar ketiga titik diekstrapolasi dari segmen terdekat.
+#define PH_CAL_PH_A 6.85f
+#define PH_CAL_MV_A 1698.0f
 #define PH_CAL_PH_B 4.00f
-#define PH_CAL_MV_B 2320.0f
+#define PH_CAL_MV_B 2087.0f
+#define PH_CAL_PH_C 9.09f
+#define PH_CAL_MV_C 1275.0f
 
 // ===========================================================================
-// Turbidity (modul analog 5 V, keluaran 0-4.5 V) — pembagi 10k/20k ke GPIO35
+// TDS analog (SEN0171) — AOUT 0-2.3 V langsung ke GPIO35, tanpa pembagi
 // ===========================================================================
+// Spesifikasi referensi DFRobot Gravity Analog TDS (SEN0244): suplai 3,3-5,5 V,
+// keluaran analog 0-2,3 V, rentang 0-1000 ppm, akurasi +/-10% F.S. pada 25 C,
+// tanpa sensor suhu. AOUT masuk langsung ke GPIO35 (ADC1_CH7): tidak ada
+// pembagi tegangan dan tidak ada kompensasi suhu (firmware asumsi 25 C).
 // Satu sampel ADC per tick; median 5 x 3 detik = 15 detik perataan.
-#define TURB_INTERVAL_MS 3000UL
-#define TURB_SAMPLES 5
+#define TDS_INTERVAL_MS 3000UL
+#define TDS_SAMPLES 5
 
-// Pembagi tegangan di jalur AOUT: R1 seri dari sensor, R2 ke GND.
-// Vpin = Vs x R2/(R1+R2) = Vs x 2/3, jadi 4.5 V menjadi 3.0 V.
-#define TURB_DIVIDER_R1 10000
-#define TURB_DIVIDER_R2 20000
+// Di luar rentang tegangan pin (mV) dianggap sensor tidak terpasang/wiring
+// fault. Batas atas 2500 mV memberi headroom di atas AOUT maksimum 2,3 V.
+#define TDS_ADC_MIN_MV 0
+#define TDS_ADC_MAX_MV 2500
+#define TDS_VALID_MIN_PPM 0.0f
+#define TDS_VALID_MAX_PPM 1000.0f
 
-// Di luar rentang tegangan pin (mV) dianggap sensor tidak terpasang.
-#define TURB_ADC_MIN_MV 150
-#define TURB_ADC_MAX_MV 3100
-#define TURB_VALID_MIN_NTU 0.0f
-#define TURB_VALID_MAX_NTU 3000.0f
-
-// Kalibrasi dua titik: NTU = NTU_A + (mV - MV_A) * (NTU_B - NTU_A)/(MV_B - MV_A).
-// Titik A = air jernih (datasheet: keluaran 4.1 +/- 0.3 V).
-// Titik B masih PLACEHOLDER contoh — ganti dengan hasil pengujian sampel keruh,
-// lalu selaraskan facts.tex + FACTS.md.
-#define TURB_CAL_NTU_A 0.0f
-#define TURB_CAL_MV_A 4100.0f
-#define TURB_CAL_NTU_B 100.0f
-#define TURB_CAL_MV_B 3300.0f
+// Konversi 25 C: V = mV/1000, raw = (133.42*V^3 - 255.86*V^2 + 857.39*V) * 0.5,
+// ppm = raw * TDS_CAL_FACTOR, lalu di-clamp ke 0..1000 ppm.
+// Faktor koreksi hasil kalibrasi; 1.0 = formula pabrikan apa adanya.
+#define TDS_CAL_FACTOR 1.0f
 
 // ===========================================================================
 // Timing (no delay() in loop(); everything is millis()-driven)

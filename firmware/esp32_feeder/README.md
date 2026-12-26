@@ -37,16 +37,20 @@ Board core: **esp32 by Espressif** (Boards Manager URL
 | pH V2 | GND | GND | common ground, close to the ESP32 GND pin |
 | pH V2 | AOUT / PO | **GPIO 34** | 0–3.0 V output, ADC1, **no divider needed** |
 | pH V2 | BNC | probe | keep the board and connector dry |
-| Turbidity | VCC | **5 V** (`VIN`) | module needs 5 V; output is 0–4.5 V |
-| Turbidity | GND | GND | common ground |
-| Turbidity | AOUT | **GPIO 35** | **divider required**: 10 kΩ series + 20 kΩ to GND (4.5 V → 3.0 V) |
+| TDS SEN0171 | VCC | **3.3–5.5 V** (3.3 V pin or 5 V `VIN`) | module supports 3.3–5.5 V |
+| TDS SEN0171 | GND | GND | common ground |
+| TDS SEN0171 | AOUT | **GPIO 35** | 0–2.3 V output → **direct to the pin, no divider** |
 
-Turbidity divider: `AOUT —[10 kΩ]—+— GPIO 35`, and `+ —[20 kΩ]— GND`. The firmware multiplies
-the pin voltage by 1.5 to recover the sensor-side voltage before applying the calibration.
+TDS wiring: `AOUT — GPIO 35` directly (ADC1_CH7). The `sensor TDS analog (SEN0171)` analog output
+is 0–2.3 V full scale (1000 ppm), inside the ESP32 ADC range, so the firmware uses the pin voltage
+as-is with no scaling. **Remove the old 10 kΩ / 20 kΩ divider** if it is still on the board — with
+it the pin voltage is too low and the TDS reading collapses. Spec reference for this analog TDS
+module (DFRobot Gravity Analog TDS Sensor SEN0244): supply 3.3–5.5 V, analog output 0–2.3 V, range
+0–1000 ppm, accuracy ±10% F.S. at 25 °C, no temperature sensor.
 
 ECHO divider: `ECHO —[1 kΩ]—+— GPIO 18`, and `+ —[2 kΩ]— GND`. That drops 5 V to ~3.3 V.
 
-The pH board and the turbidity module each need a **100 nF ceramic (MLCC, non-polar, ≥16 V, X7R)**
+The pH board and the TDS module each need a **100 nF ceramic (MLCC, non-polar, ≥16 V, X7R)**
 bypass across VCC/GND, as close to the module as possible — two capacitors in this build.
 Tantalum/electrolytic capacitors are polarised and are only for **bulk** energy storage on the
 servo rail (470–1000 µF here), never a substitute for the 100 nF bypass. Route AOUT away from the
@@ -126,8 +130,8 @@ sqlite3 dashboard/feeder.db \
 1. Open `esp32_feeder.ino` in the Arduino IDE (the whole folder is the sketch).
 2. Select the board and the serial port.
 3. **Verify**, then **Upload** (hold `BOOT` if it never syncs, tap `EN` to run).
-4. Serial monitor at **115200**: `[i2c]` → `[servo]` → `[rtc]` → `[lcd]` → `[wifi] hasil scan` →
-   `[mqtt] tersambung, birth online`.
+4. Serial monitor at **115200**: look for `[i2c]`, `[servo]`, `[rtc]`, `[lcd]`,
+   `[tds] ADC siap di GPIO35`, then `[wifi] hasil scan` → `[mqtt] tersambung, birth online`.
 
 On this board the CH340 bridge does **not** hold 921600 baud: set **Tools → Upload Speed →
 115200**. Sync also fails intermittently (`No serial data received`, `termios error`) — just hit
@@ -153,48 +157,75 @@ use the value that repeats.
 
 **pH** — the DFRobot Gravity pH V2 probe is sampled every 3 s on **GPIO 34**. Each sample is
 printed as `[ph] 2513 mV -> 6.98 pH`; the published value is the median of the last 5 samples
-(15 s smoothing). Two-point calibration lives in `config.h`:
+(15 s smoothing). Three-point calibration lives in `config.h`:
 
 ```c
-#define PH_CAL_PH_A 6.86f   // reference buffer A
-#define PH_CAL_MV_A 1888.0f // median mV measured in that buffer
-#define PH_CAL_PH_B 4.00f   // reference buffer B
-#define PH_CAL_MV_B 2320.0f // median mV measured in that buffer
+#define PH_CAL_PH_A 6.85f   // middle buffer A (segment boundary)
+#define PH_CAL_MV_A 1698.0f // median mV measured in that buffer
+#define PH_CAL_PH_B 4.00f   // acidic buffer B
+#define PH_CAL_MV_B 2087.0f // median mV measured in that buffer
+#define PH_CAL_PH_C 9.09f   // basic buffer C
+#define PH_CAL_MV_C 1275.0f // median mV measured in that buffer
 ```
 
-These are the measured values for the current probe/board (5 V supply, no capacitor):
-pH 6.86 -> 1888 mV and pH 4.00 -> 2320 mV, i.e. about -151 mV per pH unit.
+The `PH_CAL_PH_*` values are the reference pH meter readings for the nominal buffers 4.01 / 6.86 /
+9.18. Measured medians for the current probe/board (5 V supply, no capacitor, test of
+2026-12-26, 10 readings per buffer): nominal pH 4.01 (meter 4.00) -> 2087 mV, nominal pH 6.86
+(meter 6.85) -> 1698 mV, nominal pH 9.18 fresh buffer (meter 9.09, 30 readings, std 3.5 mV) ->
+1275 mV. The firmware converts
+milivolts by piecewise-linear interpolation with buffer A as the segment boundary:
+
+- `mV >= PH_CAL_MV_A`: pH = pH_A + (mV - mV_A) * (pH_B - pH_A) / (mV_B - mV_A)
+- `mV < PH_CAL_MV_A`:  pH = pH_A + (mV - mV_A) * (pH_C - pH_A) / (mV_C - mV_A)
+
+That gives -136.49 mV/pH on the 4.00-6.85 segment and -188.84 mV/pH on the 6.85-9.09 segment.
+Readings outside the three buffers are extrapolated along the nearest segment.
 
 Readings below 100 mV or above 3200 mV are treated as a disconnected probe/wiring fault; the
 firmware then omits `ph`/`ph_mv` instead of publishing a bogus value. No temperature measurement
 or compensation is performed.
 
-**Turbidity** — an analog 5 V turbidity module (DFRobot SEN0189-compatible) is sampled every 3 s
-on **GPIO 35**, behind a 10 kΩ / 20 kΩ divider. Each sample is printed as
-`[turb] 3200 mV -> 12.4 NTU`; the published value is the median of the last 5 samples (15 s
-smoothing), and the pin voltage is scaled back to the sensor side (×1.5) before conversion.
-Two-point calibration lives in `config.h`:
+**TDS** — the `sensor TDS analog (SEN0171)` is sampled every 3 s on **GPIO 35** (ADC1_CH7),
+AOUT connected directly (no divider, no scaling). Each sample is printed as
+`[tds] 1000 mV -> 367.5 ppm`; the published value is the median of the last 5 samples (15 s
+smoothing). Conversion at 25 °C with V = mV / 1000:
 
-```c
-#define TURB_CAL_NTU_A 0.0f    // clear water
-#define TURB_CAL_MV_A 4100.0f  // sensor-side mV in clear water
-#define TURB_CAL_NTU_B 100.0f  // reference turbid sample (placeholder — measure it)
-#define TURB_CAL_MV_B 3300.0f  // sensor-side mV in that sample
+```
+raw = (133.42*V^3 - 255.86*V^2 + 857.39*V) * 0.5
+ppm = raw * TDS_CAL_FACTOR
 ```
 
-Murkier water produces a **lower** voltage, so the slope is negative. NTU is clamped to
-`TURB_VALID_MIN_NTU`–`TURB_VALID_MAX_NTU`; pin voltages below 150 mV or above 3100 mV are treated
-as a missing module and `turbidity_ntu`/`turbidity_mv` are omitted. Point B ships as a placeholder:
-run the calibration workflow below and reflash with the measured values.
+`ppm` is clamped to `TDS_VALID_MIN_PPM`–`TDS_VALID_MAX_PPM` (0–1000 ppm). No temperature
+compensation is performed: the firmware assumes 25 °C. The constants live in `config.h`:
+
+```c
+#define PIN_TDS_ADC 35
+#define TDS_INTERVAL_MS 3000UL
+#define TDS_SAMPLES 5
+#define TDS_ADC_MIN_MV 0
+#define TDS_ADC_MAX_MV 2500
+#define TDS_VALID_MIN_PPM 0.0f
+#define TDS_VALID_MAX_PPM 1000.0f
+#define TDS_CAL_FACTOR 1.0f   // single-point correction, 1.0 = polynomial as-is
+```
+
+Pin voltages outside `TDS_ADC_MIN_MV`–`TDS_ADC_MAX_MV` (0–2500 mV) are treated as a missing
+module or wiring fault; the firmware then prints
+`[tds] tidak valid (<mV> mV) — cek VCC 3.3-5V/GND/AOUT` and omits `tds_ppm`/`tds_mv` from
+telemetry. `TDS_CAL_FACTOR` is the single-point calibration knob: 1.0 uses the 25 °C polynomial
+unchanged.
 
 **Publishes**
 
 | Topic | Payload |
 |---|---|
 | `feeder/<device-id>/status` | `online` (retained birth); LWT `offline` (retained) registered at connect |
-| `feeder/<device-id>/telemetry` | `{"device","state","distance_cm","feed_level_pct","ph","ph_mv","turbidity_ntu","turbidity_mv","ts"}` every 15 s (`distance_cm`, `ph`/`ph_mv` and `turbidity_ntu`/`turbidity_mv` are omitted when their reading is invalid) |
+| `feeder/<device-id>/telemetry` | `{"device","state","distance_cm","feed_level_pct","ph","ph_mv","tds_ppm","tds_mv","ts"}` every 15 s (`distance_cm`, `ph`/`ph_mv` and `tds_ppm`/`tds_mv` are omitted when their reading is invalid) — `tds_ppm` has one decimal, `tds_mv` is the integer GPIO35 pin voltage in mV (no scaling) |
 | `feeder/<device-id>/ack` | `{"command_id","result","message","ts"}` — one for **every** command |
 | `feeder/<device-id>/state` | `{"event":"scheduled_feed","portions","feed_time","distance_cm","ts"}` after a local scheduled feed |
+
+Example TDS fields: `"tds_ppm": 367.5, "tds_mv": 1000` (1000 mV → 367.5 ppm at 25 °C with
+`TDS_CAL_FACTOR` 1.0).
 
 **Subscribes** `feeder/<device-id>/command` and ignores everything else (the embedded broker can
 deliver retained messages of other topics).
@@ -218,36 +249,51 @@ first 60 seconds of its minute, at most once per calendar day (tracked in NVS), 
 the hopper reads empty. A completed scheduled feed is reported on the `state` topic so the
 dashboard History tab records it as *Terjadwal*.
 
-### pH calibration workflow
+### pH calibration workflow (three buffers: 4.01, 6.86, 9.18)
 
-1. Wire the board per the table above; power it from 5 V with a common ground. With the probe in
-   pH 7 buffer, a multimeter on AOUT should read about 2.5 V.
-2. Flash and open Serial at 115200. Confirm `[ph] ADC siap di GPIO34`, then watch
-   `[ph] <mV> mV -> <pH>` every 3 s.
-3. Rinse the probe with distilled water and blot it dry between buffers. Immerse it in pH 7
-   buffer for 30–60 s and record the repeating median mV from about ten lines.
-4. Repeat in pH 4 buffer (and optionally pH 10 to verify the span).
-5. Put those two medians into `PH_CAL_MV_A` / `PH_CAL_MV_B` in `config.h` with
-   `PH_CAL_PH_A 7.00f` and `PH_CAL_PH_B 4.00f`, then reflash.
-6. Verify: pH 7 reads 7.00 ± 0.05 and pH 4 reads 4.00 ± 0.05. A missed step makes the probe read a
-   plausible but wrong value, so always re-check against a buffer after changing constants.
+Use fresh pH 4.01, 6.86 and 9.18 buffer solutions at room temperature (~25 °C; the firmware has
+no temperature compensation). Three clean cups, distilled water for rinsing, and a lint-free
+tissue are enough. Calibrate before settling on the final probe or when readings drift.
 
-### Turbidity calibration workflow
+1. Wire the board per the table above; power it from 5 V with a common ground. With a probe in
+   a pH 7-ish buffer, a multimeter on AOUT should read about 2.5 V.
+2. Flash and open Serial at 115200. Confirm `[ph] ADC siap di GPIO34`; every 3 s the monitor
+   prints `[ph] <mV> mV -> <pH> pH` (the mV is the running median of the last 5 ADC samples).
+3. Rinse the probe with distilled water and blot it dry. Immerse the bulb and reference
+   junction in **pH 6.86** buffer, wait 60–90 s for stabilisation, then record 10 consecutive
+   `[ph]` lines. Take the median of their mV values.
+4. Rinse, blot, and repeat step 3 in **pH 4.01**, then in **pH 9.18**. Do not pour used buffer
+   back into the bottle.
+5. Put the three medians into `config.h` (the reference pH values are already there):
+   `PH_CAL_MV_A` for 6.86, `PH_CAL_MV_B` for 4.01, `PH_CAL_MV_C` for 9.18, then compile and
+   flash.
+6. Verify: rinse and re-immerse in each buffer and check the printed `[ph]` value against the
+   buffer label within ±0.10 pH. Record the 10 readings per buffer in `Data Uji Excel.xlsx`,
+   sheet `Kalibrasi pH` (separate from the two-point `pH` test sheet).
+7. If a buffer reads outside ±0.10 pH, check buffer freshness, probe cleanliness, air bubbles,
+   and probe condition; repeat from step 3. Store the probe wet in KCl storage solution, never
+   dry, and re-check calibration when readings drift.
 
-1. Wire the module per the table above and fit the **10 kΩ / 20 kΩ divider** before connecting
-   AOUT to GPIO 35. With clean water, a multimeter on the module AOUT should read about 4.1 V and
-   on the GPIO 35 side about 2.7 V.
-2. Flash and confirm `[turb] ADC siap di GPIO35`, then watch `[turb] <mV> mV -> <NTU>` every 3 s.
-   The printed mV is already the sensor-side value (pin mV × 1.5).
-3. **Point A** — put the sensor in a glass of clean water, wait 30–60 s and record the repeating
-   mV from about ten lines. Set `TURB_CAL_NTU_A 0.0f` and `TURB_CAL_MV_A` to that median.
-4. **Point B** — use a water sample with a known turbidity (formazine standard or a prepared
-   reference), record its median mV the same way, and set `TURB_CAL_MV_B` plus the matching
-   `TURB_CAL_NTU_B`.
-5. Reflash and verify against a third sample. The two-point line is only as good as the reference
-   value used for point B — document it in the test sheet.
-6. Keep the sensor faces clean and free of bubbles; both shift the reading without changing the
-   calibration.
+### TDS calibration workflow
+
+1. Wire the sensor per the table above: VCC to 3.3–5.5 V, GND common, AOUT **directly to
+   GPIO 35**. Remove any old 10 kΩ / 20 kΩ divider — there is no divider and no voltage scaling.
+   Fit the 100 nF bypass at the module. With the probe in a reference solution a multimeter on
+   AOUT reads between 0 and 2.3 V.
+2. Flash and confirm `[tds] ADC siap di GPIO35`, then watch `[tds] <mV> mV -> <ppm> ppm` every
+   3 s. The printed mV is the GPIO 35 pin voltage (no scaling); ppm is one decimal.
+3. Prepare a reference solution with a known ppm (for example 500 ppm calibration solution),
+   immerse the probe, hold it at 25 °C, wait 30–60 s and record the repeating median ppm from
+   about ten lines.
+4. Compute the single-point factor `TDS_CAL_FACTOR = reference_ppm / measured_ppm` (default
+   `1.0f` leaves the 25 °C polynomial unchanged). Put it in `config.h` and reflash.
+5. Verify at 0/100/250/500 ppm against the `TDS` test sheet: pass limits are average error
+   ≤ 10% and maximum absolute error ≤ 100 ppm (0 ppm judged by absolute error); the response
+   target is 500 ppm ± 50 ppm over 120 s, and 10 consecutive readings must be stable. Record the
+   reference solution and its temperature in the sheet.
+6. There is **no temperature compensation** — the firmware assumes 25 °C, so calibrate at 25 °C
+   and re-check the factor if the operating temperature changes. Keep the probe electrodes clean
+   and free of air bubbles; both shift the reading without changing the calibration.
 
 ## Time keeping
 
@@ -272,7 +318,7 @@ sensors one at a time and reboot to pick them up.
 | SG90 | `manual_feed` → `error_servo`; schedules skipped and marked fired for the day |
 | DS3231 | `set_rtc` still works but the clock dies on reboot; schedules run only after a `set_rtc` |
 | pH V2 | no `ph`/`ph_mv` in telemetry (voltage outside 100–3200 mV); everything else works |
-| Turbidity | no `turbidity_ntu`/`turbidity_mv` (pin outside 150–3100 mV); everything else works |
+| TDS | no `tds_ppm`/`tds_mv` (pin outside 0–2500 mV); everything else works |
 | LCD1602 | silent; everything else works |
 
 ## Troubleshooting
@@ -290,10 +336,10 @@ sensors one at a time and reboot to pick them up.
 | LCD blank | backlight pot on the PCF8574 backpack, wrong address (scan prints it), or SDA/SCL swapped |
 | Clock resets on power loss | DS3231 backup cell missing or dead (CR2032) |
 | `[ph] ... 0 mV` or always invalid | pH board not powered, AOUT on the wrong pin, or no common ground |
-| pH stuck at ~7.00 after calibration | `PH_CAL_MV_A/B` still at the nominal defaults — measure the buffers and reflash |
+| pH stuck at ~7.00 after calibration | `PH_CAL_MV_A/B/C` still at the nominal defaults — measure the buffers and reflash |
 | pH jumps while the servo moves | 5 V rail dips; fit the 100 nF ceramic at the pH board, keep AOUT away from servo wiring, or power the servo separately |
 | pH drifts over hours | probe contaminated or stored dry; rinse and keep the tip in KCl storage solution |
-| `[turb] ... 0 mV` or always invalid | module not powered (needs 5 V), AOUT on the wrong pin, no common ground, or the divider missing |
-| Turbidity reads a constant 0 NTU | water cleaner than calibration point A; check `TURB_CAL_MV_A` and that the divider is 10 kΩ / 20 kΩ |
-| Turbidity jumps when the servo moves | 5 V rail dips; fit the 100 nF ceramic at the module and keep AOUT wiring away from servo leads |
-| Turbidity drifts over hours | algae film or air bubbles on the optical faces; clean them and re-check point A |
+| `[tds] ... 0 mV` or always invalid | sensor not powered (needs 3.3–5.5 V), AOUT on the wrong pin, no common ground, or the old 10 kΩ / 20 kΩ divider still fitted (remove it) |
+| TDS reads a constant 0 ppm or far too low | old 10 kΩ / 20 kΩ divider still on AOUT (remove it), `TDS_CAL_FACTOR` too low, or VCC/GND/AOUT swapped — check with a multimeter: AOUT must read 0–2.3 V at GPIO 35 |
+| TDS jumps when the servo moves | supply rail dips; fit the 100 nF ceramic at the module, keep AOUT wiring away from servo leads, and power the servo separately |
+| TDS drifts over hours | probe electrodes fouled or air bubbles; clean and rinse the probe, re-check calibration — no temperature compensation is done (25 °C assumed), so a temperature change also shifts the reading |
