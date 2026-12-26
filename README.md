@@ -35,7 +35,7 @@ The ESP32 derives its device id from its factory MAC (`feeder-64008c`, printing
 seeded `feeder01`.
 
 ```
-feeder/<device>/state       device → platform  device-initiated events (scheduled_feed)
+feeder/<device>/state       device → platform  device-initiated events (scheduled_feed, boot)
 feeder/<device>/telemetry   device → platform  periodic status ticks (feed level, pH, TDS)
 feeder/<device>/status      LWT: online/offline (retained)
 feeder/<device>/command     platform → device  all commands (manual feed, set schedule, sync RTC)
@@ -44,7 +44,10 @@ feeder/<device>/ack         device → platform  command acknowledgement
 
 Messages are JSON; every command carries a `command_id` so acks can be matched.
 The ESP32 runs the daily schedules itself and reports each execution on `state`, which is how
-scheduled feeds reach the History tab (see `CONTEXT.md` §10.6).
+scheduled feeds reach the History tab. It also publishes one non-retained `boot` event with
+`reset_reason` on the first MQTT connection after each boot and includes the same value in the
+`get_state` snapshot; a hung `loop()` is reset by the ESP-IDF task watchdog after 30 s
+(see `CONTEXT.md` §10.6).
 Telemetry carries `ph`/`ph_mv` and `tds_ppm`/`tds_mv` (e.g. `"tds_ppm": 367.5, "tds_mv": 1000`),
 omitted when the reading is invalid; the TDS alert threshold is `devices.tds_max_ppm` (default
 500 ppm, alert type `tds_high`) and is evaluated platform-side only.

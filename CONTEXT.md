@@ -64,7 +64,7 @@ Arsitektur menggunakan pola aliran data *Event-Driven* dua arah melalui MQTT. **
 1. **Device Level:** ESP32 (target) ATAU `sim.js` (simulator, Node v22). Node-RED (`flows.json`) tersedia sebagai simulator alternatif/legacy.
 2. **Communication Layer:** Broker MQTT (`:1883`) — **tertanam (amqtt)**, atau memakai Mosquitto yang sudah jalan jika port 1883 terpakai. Berkomunikasi dua arah (<->) dengan Device.
 3. **Logic Layer:**
-   - **Worker ingesti** (`mqtt.py` + `handlers.py`) — subscribe `feeder/+/telemetry|ack|status`, menulis ke DB, mengevaluasi alert.
+   - **Worker ingesti** (`mqtt.py` + `handlers.py`) — subscribe `feeder/+/telemetry|ack|status|state`, menulis ke DB, mengevaluasi alert.
    - **Sweeper** (tiap 10 s) — menandai command yang tidak di-ACK sebagai `timeout`.
    - **Commands** (`commands.py`) — menyimpan command lalu publish ke device.
 4. **Data Storage:** **SQLite** (`dashboard/feeder.db`, mode WAL) — dibaca/ditulis langsung oleh worker dan UI.
@@ -72,13 +72,13 @@ Arsitektur menggunakan pola aliran data *Event-Driven* dua arah melalui MQTT. **
 
 ```mermaid
 flowchart LR
-  DEV["sim.js / ESP32"] -- "publish telemetry, ack, status" --> BROKER
+  DEV["sim.js / ESP32"] -- "publish telemetry, ack, status, state" --> BROKER
   CLI["cli.py"] -- "publish command" --> BROKER
 
   subgraph PROC["Satu proses Python (run.py)"]
     BROKER["Broker MQTT :1883<br/>embedded amqtt ATAU mosquitto"]
-    WORKER["Worker paho<br/>subscribe feeder/+/telemetry|ack|status"]
-    HANDLERS["handlers.py<br/>handle_telemetry / ack / status"]
+    WORKER["Worker paho<br/>subscribe feeder/+/telemetry|ack|status|state"]
+    HANDLERS["handlers.py<br/>handle_telemetry / ack / status / state"]
     SWEEPER["Sweeper (10 s)<br/>sweep_timeouts"]
     DB[("SQLite feeder.db<br/>WAL · UTC")]
     UI["Streamlit app.py :8501"]
@@ -104,8 +104,8 @@ flowchart LR
 |---|---|
 | `run.py` | Entry point: init DB → start broker → start worker → start sweeper → jalankan Streamlit |
 | `broker.py` | Broker MQTT tertanam (amqtt) atau deteksi broker eksternal |
-| `mqtt.py` | Worker paho: subscribe `feeder/+/telemetry`, `ack`, `status`; buffer tail untuk tab Live |
-| `handlers.py` | `handle_telemetry` / `handle_ack` / `handle_status`, evaluasi alert pakan dan kualitas air |
+| `mqtt.py` | Worker paho: subscribe `feeder/+/telemetry`, `ack`, `status`, `state`; buffer tail untuk tab Live |
+| `handlers.py` | `handle_telemetry` / `handle_ack` / `handle_status` / `handle_state`, evaluasi alert pakan dan kualitas air |
 | `commands.py` | `send_command()`: INSERT `commands` (+ `feeding_logs`) lalu publish; `apply_ack()` |
 | `db.py` | Akses SQLite (thread-local, WAL, `BEGIN IMMEDIATE`) + view + query |
 | `cli.py` | Kirim command tanpa dashboard (butuh app jalan) |
@@ -414,6 +414,9 @@ diulang saat koneksi tersambung ulang pada boot yang sama:
   `cpu_lockup`, `unknown`.
 - `ts` hanya disertakan bila jam sudah valid.
 - Nilai `reset_reason` yang sama disertakan di snapshot `get_state` (field `message`).
+- Handler: `handlers.handle_state()` → `db.touch_device(online=true)` (perbarui `is_online` dan
+  `last_seen_at`) lalu log `device <device_code> boot: reset_reason=<reason>`; tidak menambah baris
+  tabel.
 - Event `boot` dan `scheduled_feed` tidak butuh ack (tidak ada command yang dikorelasikan). Event lain
   di topic ini hanya dicatat ke log, bukan ke database.
 
@@ -613,8 +616,11 @@ flowchart TD
 ### 12.3 Hardware / Device (ESP32 `loop()` & `sim.js`)
 ```mermaid
 flowchart TD
-  BOOT["setup()<br/>WiFi.begin · mqtt.setServer · mqtt.setCallback<br/>mqtt.setWill(status,'offline',retain=true)<br/>ClientId = device_code (unik & stabil)"] --> CONN["connect()<br/>PUBLISH status 'online' (retain) — birth<br/>SUBSCRIBE feeder/&lt;dev&gt;/command"]
-  CONN --> LOOP["loop()  —  SUPER-LOOP non-blocking (tanpa delay)"]
+  BOOT["setup()<br/>catat reset reason · loop WDT 30 s (panic reset)<br/>WiFi.begin · mqtt.setServer · mqtt.setCallback<br/>mqtt.setWill(status,'offline',retain=true)<br/>ClientId = device_code (unik & stabil)"] --> CONN["connect()<br/>PUBLISH status 'online' (retain) — birth<br/>SUBSCRIBE feeder/&lt;dev&gt;/command"]
+  CONN --> FIRST{"koneksi pertama sejak boot?"}
+  FIRST -- "ya" --> BOOTE["PUBLISH state event boot {reset_reason}<br/>non-retained, sekali per boot"]
+  FIRST -- "tidak" --> LOOP["loop()  —  SUPER-LOOP non-blocking (tanpa delay)"]
+  BOOTE --> LOOP
 
   LOOP --> ML["client.loop()<br/>proses RX/TX + jaga keepalive 60 s"]
   ML --> STEP["advanceServoStep() + checkLocalSchedule()<br/>(state machine, pakai millis())"]
@@ -627,7 +633,7 @@ flowchart TD
   TYPE -- "set_schedule" --> NVS["simpan jadwal ke NVS/RTC"]
   TYPE -- "set_threshold" --> THR["simpan threshold"]
   TYPE -- "set_rtc" --> RTC["set RTC internal"]
-  TYPE -- "get_state" --> GS["susun state lengkap"]
+  TYPE -- "get_state" --> GS["susun state lengkap (termasuk reset_reason)"]
   FEED --> ACK
   NVS --> ACK
   THR --> ACK
@@ -737,7 +743,7 @@ flowchart TD
 flowchart TD
   W0["Worker.start(): connect_async + loop_start"] --> OC{"on_connect?"}
   OC -- "gagal" --> FAIL["on_connect_fail → log, paho retry"] --> OC
-  OC -- "sukses" --> SUB["subscribe feeder/+/telemetry, ack, status"]
+  OC -- "sukses" --> SUB["subscribe feeder/+/telemetry, ack, status, state"]
   SUB --> MSG["on_message(topic, payload)"]
   MSG --> TAIL["tail.append(raw) → buffer tab Live"]
   TAIL --> SPLIT["split topic → prefix / device_code / kind"]
@@ -748,9 +754,11 @@ flowchart TD
   KIND -- "telemetry" --> HT["handle_telemetry()"]
   KIND -- "ack" --> HA["handle_ack()"]
   KIND -- "status" --> HS["handle_status()"]
+  KIND -- "state" --> HST["handle_state()"]
   HT --> GUARD["try/except → log_err bila gagal"]
   HA --> GUARD
   HS --> GUARD
+  HST --> GUARD
 ```
 
 ### 12.6 Database SQLite (`db.py`)
@@ -1327,7 +1335,7 @@ node /Users/macbookpro/Documents/TA-UPH/sim.js
 Log yang diharapkan saat start:
 ```
 [feeder] broker tertanam berjalan di 0.0.0.0:1883
-[feeder] worker terhubung & subscribe: feeder/+/telemetry  feeder/+/ack  feeder/+/status
+[feeder] worker terhubung & subscribe: feeder/+/telemetry  feeder/+/ack  feeder/+/status  feeder/+/state
 [feeder] runtime siap — broker: embedded (0.0.0.0:1883), db: .../dashboard/feeder.db
 [feeder] platform siap — broker: embedded (0.0.0.0:1883)
 ```

@@ -173,7 +173,7 @@ setup():
 
 loop():
   net::tick()
-  (rising edge MQTT)  -> publishTelemetry(); state boot (sekali per boot, non-retained)
+  (rising edge MQTT)  -> state boot (sekali per boot, non-retained); publishTelemetry()
   (rising edge WiFi)  -> ntpStart()
   commandTick()  1 perintah per iterasi
   ntpTick()
@@ -192,8 +192,15 @@ panic reset aktif. Socket timeout 5 s dan TLS handshake timeout 10 s menjaga pan
 tetap di bawah timeout WDT.
 
 Boot: reset reason dicatat ke serial saat boot; setelah MQTT tersambung, satu event `state`
-`boot` (non-retained, sekali per boot) dikirim bersama telemetry awal. `get_state` menyertakan
+`boot` (non-retained, sekali per boot) dikirim sebelum telemetry awal. `get_state` menyertakan
 `reset_reason` di snapshot.
+
+Handler `handle_state`:
+- `scheduled_feed`: INSERT `feeding_logs` (trigger `scheduled`, level sebelum/sesudah, tanpa
+  `command_id`), lalu `touch_device` online dan log.
+- `boot`: `touch_device` online (perbarui `is_online`, `last_seen_at`) dan log
+  `device <device_code> boot: reset_reason=<reason>`; tidak menambah baris tabel.
+- Event lain: hanya dicatat ke log lalu diabaikan.
 
 ---
 

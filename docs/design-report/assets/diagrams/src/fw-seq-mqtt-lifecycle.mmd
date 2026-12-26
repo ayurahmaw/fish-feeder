@@ -1,13 +1,13 @@
 %% title: Firmware MQTT session lifecycle
-%% source: firmware/esp32_feeder/net.cpp:81-106 retry, will, birth, subscribe
-%% source: firmware/esp32_feeder/net.cpp:135-136 buffer 1024 and keepalive 60
+%% source: firmware/esp32_feeder/net.cpp connect retry, will, birth, subscribe, and timeouts
+%% source: firmware/esp32_feeder/esp32_feeder.ino first-connect boot state event
 
 sequenceDiagram
   participant ESP as ESP32
   participant B as Broker
   participant PL as Platform
 
-  ESP->>B: CONNECT clientId feeder-64008c, keepalive 60 s, socket timeout 10 s
+  ESP->>B: CONNECT clientId feeder-64008c, keepalive 60 s, socket timeout 5 s, TLS handshake 10 s
   Note over ESP,B: will topic feeder-ayurahmaw/feeder-64008c/status, payload offline, QoS 0, retain true
   B-->>ESP: CONNACK accepted
   ESP->>B: publish status online, retain true, QoS 0
@@ -16,6 +16,11 @@ sequenceDiagram
   ESP->>B: subscribe command topic at QoS 1
   B-->>ESP: SUBACK granted QoS 1
   Note over ESP: other topics are ignored, the embedded broker may replay retained ones
+
+  Note over ESP,B: first MQTT session after boot only
+  ESP->>B: publish state boot event reset_reason, ts, non-retained
+  B-->>PL: state boot event
+  PL->>PL: handle_state logs reset_reason and marks device online
 
   loop while the session is up
     ESP->>B: publish telemetry every 15000 ms
@@ -34,5 +39,6 @@ sequenceDiagram
   ESP->>B: CONNECT again, same clientId and same will
   B-->>ESP: CONNACK accepted
   ESP->>B: publish status online retained, birth message again
+  Note over ESP: boot state event already sent once, not repeated on reconnect in this boot
   ESP->>B: publish telemetry immediately on the rising edge
   B-->>PL: status online, device_offline resolved

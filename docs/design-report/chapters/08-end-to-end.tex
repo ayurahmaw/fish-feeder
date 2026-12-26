@@ -74,6 +74,8 @@ pemberian pakan gagal. \\
 \code{state} event jadwal & Sisip satu baris riwayat terjadwal tanpa pengenal
 perintah, isi level sebelum dan sesudah. & \code{feeding_logs}, \code{devices} & Tampil di
 halaman History sebagai terjadwal. \\
+\code{state} event boot & Tandai perangkat online dan perbarui waktu terakhir terlihat;
+alasan reset dicatat ke log aplikasi, tidak disimpan di basis data. & \code{devices} & -- \\
 Tanpa ack dalam \CmdTimeoutS{} detik & Tandai perintah timeout, tandai riwayat
 pakan gagal dengan pesan timeout. & \code{commands}, \code{feeding_logs} & -- \\
 Tanpa data dalam \OfflineS{} detik & Tandai perangkat offline, buat notifikasi

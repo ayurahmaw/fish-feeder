@@ -27,19 +27,20 @@
 % ---------------------------------------------------------------- setup panel
 \node[head, anchor=south west] at (0.05, 0.10) {setup() --- once per boot};
 \node[setup, text width=6.15cm] (s1) at (3.30, -0.60) {%
-  \textbf{\textcolor{accent}{1}}\enspace serial 115200, 300 ms pause};
+  \textbf{\textcolor{accent}{1}}\enspace serial 115200, 300 ms pause\\
+  {\scriptsize log reset reason; loop WDT 30\,s (panic reset)}};
 \node[setup, text width=6.15cm] (s2) at (3.30, -2.00) {%
-  \textbf{\textcolor{accent}{2}}\enspace hw::begin\\
-  {\scriptsize I2C scan, servo closed, DS3231 and LCD probe}};
+  \textbf{\textcolor{accent}{2}}\enspace hw::begin + measurePh/Tds\\
+  {\scriptsize I2C probe, servo closed, DS3231/LCD, first pH/TDS}};
 \node[setup, text width=6.15cm] (s3) at (3.30, -3.55) {%
   \textbf{\textcolor{accent}{3}}\enspace proto::begin\\
   {\scriptsize NVS: threshold, fireDate, fireMask, schedules}};
 \node[setup, text width=6.15cm] (s4) at (3.30, -5.10) {%
   \textbf{\textcolor{accent}{4}}\enspace net::begin\\
-  {\scriptsize WiFi STA, id from MAC, buffer 1024 B, keepalive 60 s}};
+  {\scriptsize WiFi STA, id from MAC, buffer 1024 B, keepalive 60 s; socket 5 s, TLS 10 s}};
 \node[setup, text width=6.15cm] (s5) at (3.30, -6.65) {%
   \textbf{\textcolor{accent}{5}}\enspace LCD splash 3000 ms\\
-  \textbf{\textcolor{accent}{6}}\enspace first pH, TDS and distance measurements};
+  {\scriptsize measureDistance() after splash}};
 
 \draw[flow] (s1) -- (s2);
 \draw[flow] (s2) -- (s3);
@@ -51,7 +52,7 @@
 \node[loop, text width=7.55cm] (l1) at (12.10, -1.20) {%
   \textbf{\textcolor{accent}{1}}\enspace\textbf{\texttt{net::tick()}}\\[1pt]
   {\scriptsize keepalive and retry every 5000 ms; MQTT rising edge $\rightarrow$
-   publish telemetry, WiFi rising edge $\rightarrow$ \texttt{ntpStart()}}};
+   publish boot state (once per boot) then telemetry; WiFi rising edge $\rightarrow$ \texttt{ntpStart()}}};
 \node[loop, text width=7.55cm] (l2) at (12.10, -2.95) {%
   \textbf{\textcolor{accent}{2}}\enspace\textbf{\texttt{commandTick()}}\qquad
   \textbf{\textcolor{accent}{3}}\enspace\textbf{\texttt{ntpTick()}}\\[1pt]

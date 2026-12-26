@@ -1,6 +1,6 @@
 %% title: End-to-end message sequence across device and platform
-%% source: dashboard/mqtt.py:86-111 dispatch, handlers.py:82-215
-%% source: firmware/esp32_feeder/esp32_feeder.ino:448-470 main loop
+%% source: dashboard/mqtt.py dispatch and subscription, handlers.py handlers
+%% source: firmware/esp32_feeder/esp32_feeder.ino loop and first-connect boot event
 
 sequenceDiagram
   participant OP as Operator
@@ -19,6 +19,10 @@ sequenceDiagram
     B-->>W: status feeder-64008c online
     W->>DB: handle_status, touch_device online true
     DB-->>W: devices.is_online = 1
+    ESP->>B: publish state boot event reset_reason, ts (once per boot, non-retained)
+    B-->>W: state feeder-64008c boot
+    W->>DB: handle_state, touch_device online true
+    W->>W: log boot reset_reason (not stored)
   end
 
   rect rgb(246, 249, 248)
