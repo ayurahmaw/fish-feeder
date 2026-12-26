@@ -2,7 +2,7 @@
 # Cloud ignores Pipfile; it installs from this file at the repository root.
 # Python: pick 3.12 or 3.13 in the Cloud "Advanced settings" dialog.
 
-streamlit>=1.50
+streamlit>=1.69
 paho-mqtt>=2.1
 amqtt>=0.12
 pandas>=2.2
