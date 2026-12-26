@@ -61,6 +61,18 @@ dkms.conf
 .commandcode/
 .agents/
 .claude/
+.omp/
+
+# Local test media and workbook backups (large binaries, not project source)
+Data Uji/*.jpg
+Data Uji/*.jpeg
+Data Uji/*.png
+Data Uji/*.mp4
+Data Uji/*.mov
+Data Uji/*.backup-*.xlsx
+
+# Paper drafts (local documents)
+docs/paper/
 
 # Firmware credentials (copy secrets.h.example -> secrets.h)
 firmware/esp32_feeder/secrets.h
