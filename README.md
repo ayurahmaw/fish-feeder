@@ -142,7 +142,7 @@ diagram labels. Built from source, not exported from a word processor.
 
 ```
 docs/design-report/
-├── out/laporan-desain-sistem.pdf     ← read this (65 pp, cover + TOC)
+├── out/laporan-desain-sistem.pdf     ← read this (66 pp, 62 numbered + cover/TOC)
 ├── out/lampiran-desain-sistem.pdf    ← appendix mode (61 pp, figures A.1, B.1, …)
 ├── main-standalone.tex               ← entry point: full document
 ├── main-appendix.tex                 ← entry point: appendix numbering, no cover

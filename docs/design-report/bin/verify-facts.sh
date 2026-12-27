@@ -3,7 +3,7 @@
 #
 # 1. facts.tex harus cocok dengan nilai di firmware/esp32_feeder/config.h
 # 2. angka kalibrasi lama (5.00 / 25.00 / 5/25) tidak boleh muncul lagi
-# 3. setiap \mmdfig{...} dan \tikzfig{...} harus punya berkas hasil render
+# 3. setiap \figureasset{...} dan \figuretikz{...} (juga \mmdfig/\tikzfig) harus punya berkas hasil render
 # 4. setiap sumber .mmd harus punya header "%% title:"
 set -uo pipefail
 
@@ -107,15 +107,18 @@ else
 fi
 
 echo "3. rujukan gambar"
-missing=0
-for ref in $(grep -rhoE '\\mmdfig\{[^}]+\}' chapters 2>/dev/null | sed -E 's/.*\{(.*)\}/\1/' | sort -u); do
+mmd_refs="$(grep -rhoE '\\mmdfig\{[^}]+\}|\\figureasset(\[[^]]*\])?\{[^}]+\}' chapters 2>/dev/null | sed -E 's/.*\{([^}]+)\}$/\1/' | sort -u)"
+tikz_refs="$(grep -rhoE '\\tikzfig\{[^}]+\}|\\figuretikz(\[[^]]*\])?\{[^}]+\}' chapters 2>/dev/null | sed -E 's/.*\{([^}]+)\}$/\1/' | sort -u)"
+[ -n "$mmd_refs" ] || err "tidak ada rujukan diagram Mermaid (figureasset/mmdfig) ditemukan di chapters"
+[ -n "$tikz_refs" ] || err "tidak ada rujukan diagram TikZ (figuretikz/tikzfig) ditemukan di chapters"
+for ref in $mmd_refs; do
   if [ -f "assets/diagrams/pdf/$ref.pdf" ]; then
     ok "mmd $ref"
   else
     err "assets/diagrams/pdf/$ref.pdf belum ada"
   fi
 done
-for ref in $(grep -rhoE '\\tikzfig\{[^}]+\}' chapters 2>/dev/null | sed -E 's/.*\{(.*)\}/\1/' | sort -u); do
+for ref in $tikz_refs; do
   if [ -f "assets/tikz/pdf/$ref.pdf" ]; then
     ok "tikz $ref"
   else
