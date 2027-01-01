@@ -76,12 +76,17 @@
 \newcommand{\PhCalPhC}{9.09}
 \newcommand{\PhCalMvC}{1275.0}
 
-% --- TDS (config.h, sensor TDS analog SEN0171) ----------------------------
+% --- TDS (config.h, sensor TDS analog SEN0244) ----------------------------
 \newcommand{\TdsIntervalMs}{3000}
 \newcommand{\TdsSamples}{5}
-\newcommand{\TdsAdcMinMv}{0}
-\newcommand{\TdsAdcMaxMv}{2500}
-\newcommand{\TdsCalFactor}{1.0}
+\newcommand{\TdsAdcMinMv}{80}
+\newcommand{\TdsAdcMaxMv}{2300}
+\newcommand{\TdsCalRawA}{58.486}
+\newcommand{\TdsCalPpmA}{0.0}
+\newcommand{\TdsCalRawB}{323.667507}   % kalibrasi ulang 16:40 (880,07 mV)
+\newcommand{\TdsCalPpmB}{353.0}
+\newcommand{\TdsCalRawC}{393.600837}   % kalibrasi ulang 17:06 (1069,07 mV)
+\newcommand{\TdsCalPpmC}{486.0}
 \newcommand{\TdsValidMin}{0}
 \newcommand{\TdsValidMax}{1000}
 \newcommand{\TdsMaxPpm}{500}   % ambang default platform (devices.tds_max_ppm)

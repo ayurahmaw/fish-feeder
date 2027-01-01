@@ -83,25 +83,55 @@ ambang penanda sebagai lapis kedua. Bila broker tidak dapat diubah, tegaskan pad
 dokumentasi bahwa kolom status berarti ``data terakhir diterima kurang dari
 \OfflineS{} detik lalu'', bukan ``sesi MQTT masih terbuka''.
 
-\subsection{Kalibrasi TDS Masih Memakai Faktor Awal}
+\subsection{Kalibrasi TDS Tiga Titik}
 
-\textbf{Gejala.} Nilai \code{TDS_CAL_FACTOR} pada firmware masih bernilai awal
-\TdsCalFactor{}, jadi belum berasal dari pengukuran larutan referensi. Konversi
-tegangan ke ppm memakai polinomial pada suhu acuan 25~°C tanpa kompensasi suhu,
-karena sensor TDS analog tidak membawa pengukur suhu.
+\textbf{Gejala.} Kalibrasi pengali satu titik tidak mampu mengoreksi offset nol:
+aquades (142 mV) menghasilkan 58,5 ppm mentah dan dua larutan referensi tidak
+proporsional dengan pembacaan sensor. Sejak 30-12-2026 firmware memakai pemetaan
+piecewise-linear dari raw polinomial 25~°C ke ppm acuan melalui tiga titik:
+\TdsCalRawA{} $\to$ \TdsCalPpmA{} ppm (aquades, 142,00 mV);
+\TdsCalRawB{} $\to$ \TdsCalPpmB{} ppm (larutan nominal 359 ppm, 880,07 mV;
+kalibrasi ulang 16:40 dengan TDS meter 353 ppm); dan \TdsCalRawC{} $\to$
+\TdsCalPpmC{} ppm (larutan nominal 500 ppm, 1069,07 mV; kalibrasi ulang 17:06
+dengan TDS meter 486 ppm). Larutan nominal 500 ppm yang sama masih valid;
+bacaan TDS meter pada sesi sebelumnya berkisar 465--487 ppm. Titik A dan B tetap.
+Titik B lama (338,004 pada 919,83 mV $\to$ 351,14 ppm) dan titik C lama
+(377,474597 pada 1026,67 mV $\to$ 480,444 ppm) sudah digantikan dan dicatat
+sebagai historis/pre-rekalibrasi. Acuan B = bacaan TDS meter 353 ppm pada capture
+live 16:40 (15 bacaan, rata-rata 880,07 mV, SD 0,96 mV). Tidak ada kompensasi suhu
+karena sensor TDS analog tidak membawa pengukur suhu; suhu larutan pada titik
+aktif tidak tercatat.
 
-\textbf{Dampak.} Nilai ppm absolut belum terverifikasi; yang dapat dipercaya baru
-arah dan besaran perubahannya. Ambang peringatan TDS \TdsMaxPpm{} ppm juga belum
-mempunyai dasar pengukuran pada sistem ini, sehingga notifikasi ``TDS terlalu
-tinggi'' harus dibaca sebagai indikasi relatif, bukan kepastian kualitas air.
-Selain itu, pembacaan dapat menyimpang bila suhu air berbeda jauh dari 25~°C
-karena tidak ada kompensasi suhu.
+\textbf{Dampak.} Validasi pasca-flash 16:42:11--16:42:38 pada larutan nominal
+359 ppm: 10 bacaan 350,1--353,8 ppm, rata-rata 352,22 ppm terhadap 353 ppm,
+SD 1,20, galat rerata bertanda $-0{,}78$ ppm ($-0{,}221\%$), MAE $0{,}312\%$,
+galat maksimum $0{,}822\%$ (lulus batas 5\%). Validasi pasca-flash
+17:09:13--17:09:40 pada larutan 500 ppm: 10 bacaan
+486,0/485,2/484,5/485,2/483,0/483,0/484,5/484,5/481,6/481,6 ppm, rata-rata
+483,91 ppm terhadap 486 ppm, SD 1,53, galat rerata bertanda $-2{,}09$ ppm
+($-0{,}430\%$), MAE $0{,}430\%$, galat maksimum $0{,}905\%$ (lulus batas 5\%).
+Aquades tetap 142 mV $\to$ 0,0 ppm (acuan 0 ppm). Window 500 ppm 15:54
+(1024,08 mV), 16:22 (1013,90 mV), dan live 500 ppm 15:43 dengan titik C lama,
+serta data statis 359 ppm 14:49/15:10, diukur sebelum kalibrasi ulang B/C dan
+merupakan data pre-rekalibrasi/historis. Namun titik 500 ppm historis 14:06
+(971,33 mV/480,60 ppm) terprediksi 416,09 ppm ($-13{,}42\%$) dengan kalibrasi saat
+ini, dan konflik ini belum terselesaikan: perlu sesi baru 500 ppm pada suhu
+terkontrol. Riwayat 500 ppm 1000,46 mV/458 ppm kini terprediksi 436,64 ppm
+($-4{,}66\%$). Di atas titik C masih ekstrapolasi segmen B--C (slope 1,901811
+ppm/raw). Validasi multi-titik 0/100/250/500 ppm belum lengkap; hasil ini bukan
+validasi multi-titik final. Sebaran bacaan TDS meter 500 ppm (465--487) membatasi
+ketelitian acuan. Audit konsistensi 30-12-2026 mempertahankan konstanta kalibrasi
+aktif: bacaan live 359 ppm 1013 mV $\to$ 445,7 ppm terhadap acuan 353 ppm (+26,26\%)
+tidak dapat diperbaiki dengan kalibrasi statis; verifikasi suhu, probe, dan
+referensi masih tertunda sehingga sensor belum dinyatakan konsisten/tervalidasi.
 
-\textbf{Rekomendasi.} Isi sheet TDS pada berkas data uji, bandingkan pembacaan
-dengan larutan referensi, lalu ganti \code{TDS_CAL_FACTOR} di \file{config.h}
-dengan faktor hasil perbandingan itu. Selaraskan \file{preamble/facts.tex} dan
-\file{FACTS.md} agar \code{bin/verify-facts.sh} tetap lolos. Setelah itu verifikasi
-pada titik konsentrasi lain dan catat penyimpangannya.
+\textbf{Rekomendasi.} Rekam suhu larutan pada setiap pengujian, lakukan ulang
+pembacaan 500 ppm pada sesi/suhu yang sama dengan 359 ppm untuk menyelesaikan
+konflik titik 500 ppm historis, dan lengkapi validasi 0/100/250/500 ppm di sheet
+TDS pada berkas data uji sebelum menetapkan kalibrasi final. Bila
+\code{TDS_CAL_*} di \file{config.h} diubah lagi, selaraskan
+\file{preamble/facts.tex} dan \file{FACTS.md} agar
+\code{bin/verify-facts.sh} tetap lolos.
 
 \section{Asumsi Lingkungan}
 

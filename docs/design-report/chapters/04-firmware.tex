@@ -69,7 +69,8 @@ pakan. \\
 \code{phTick} & \PhIntervalMs{} ms & Membaca ADC probe pH, menghitung median lima
 sampel, lalu mengonversinya dengan kalibrasi tiga titik. \\
 \code{tdsTick} & \TdsIntervalMs{} ms & Membaca ADC sensor TDS di \PinTds{} tanpa
-pembagi, menghitung median lima sampel, lalu mengonversinya ke ppm pada 25 °C. \\
+pembagi, menolak tegangan di luar \TdsAdcMinMv--\TdsAdcMaxMv{} mV, menghitung median
+lima sampel, lalu mengonversinya ke ppm pada 25 °C. \\
 \code{scheduleTick} & satu detik & Memeriksa jadwal lokal terhadap jam RTC dan
 mengeksekusi paling banyak satu jadwal. \\
 \code{telemetryTick} & \TelemetryMs{} ms & Mempublikasikan telemetri berkala. \\
@@ -97,14 +98,40 @@ modul masuk langsung ke pin tanpa pembagi tegangan dan tanpa skala balik; satu
 sampel diambil setiap \TdsIntervalMs{} ms, lalu nilai median lima sampel dipakai.
 Tegangan pin $mV$ dikonversi ke volt $V = mV/1000$ dan dihitung pada 25 °C:
 \begin{align*}
-  \mathit{raw} &= (133.42\,V^3 - 255.86\,V^2 + 857.39\,V) \times 0.5, \\
-  \mathit{ppm} &= \mathit{raw} \times f,
+  \mathit{raw} &= (133.42\,V^3 - 255.86\,V^2 + 857.39\,V) \times 0.5,
 \end{align*}
-dengan $f$ adalah faktor kalibrasi \code{TDS_CAL_FACTOR} = \TdsCalFactor{}.
-Tidak ada kompensasi suhu:
-firmware mengasumsikan suhu larutan 25 °C karena modul tidak memiliki sensor suhu.
-Tegangan pin di luar \TdsAdcMinMv--\TdsAdcMaxMv{} mV dianggap modul terlepas dan
-field \code{tds_ppm}/\code{tds_mv} tidak dipublikasikan; hasil dibatasi
+lalu $\mathit{raw}$ dipetakan ke ppm acuan secara piecewise-linear melalui tiga titik
+kalibrasi (\TdsCalRawA{} pada 142,00 mV $\to$ \TdsCalPpmA{} ppm;
+\TdsCalRawB{} pada 880,07 mV $\to$ \TdsCalPpmB{} ppm;
+\TdsCalRawC{} pada 1069,07 mV $\to$ \TdsCalPpmC{} ppm), dengan segmen B--C
+berkemiringan 1,901811 ppm/raw dan segmen terakhir diekstrapolasi ke atas. Titik B
+dikalibrasi ulang 16:40 terhadap TDS meter 353 ppm pada larutan nominal 359 ppm;
+titik C dikalibrasi ulang 17:06 terhadap TDS meter 486 ppm pada larutan nominal
+500 ppm yang masih valid. Titik B lama (338,004 pada 919,83 mV $\to$ 351,14 ppm)
+dan titik C lama (377,474597 pada 1026,67 mV $\to$ 480,444 ppm) sudah digantikan
+dan historis/pre-rekalibrasi. Contoh: 1000 mV ($V = 1{,}000$) menghasilkan
+$\mathit{raw} = 367{,}475$ dan 436,31 ppm; raw 367,647 (1000,46 mV) menghasilkan
+$\approx 436{,}64$ ppm. Tidak ada kompensasi suhu: firmware mengasumsikan suhu
+larutan 25 °C karena modul tidak memiliki sensor suhu; suhu larutan tidak tercatat
+pada titik kalibrasi. Validasi pasca-flash 16:42:11--16:42:38 pada larutan nominal
+359 ppm (10 bacaan) memberi rata-rata 352,22 ppm terhadap 353 ppm (MAE
+$0{,}312\%$, galat rerata bertanda $-0{,}221\%$, maksimum $0{,}822\%$); validasi
+pasca-flash 17:09:13--17:09:40 pada larutan 500 ppm (10 bacaan) memberi rata-rata
+483,91 ppm terhadap 486 ppm (MAE $0{,}430\%$, galat rerata bertanda $-0{,}430\%$,
+maksimum $0{,}905\%$); keduanya lulus batas 5\%. Aquades 142 mV $\to$ 0,0 ppm.
+Window 500 ppm 15:54 (1024,08 mV) dan 16:22 (1013,90 mV) diukur sebelum kalibrasi
+ulang B/C dan bersifat historis/pre-rekalibrasi. Titik 500 ppm historis 14:06
+(971,33 mV, 480,6 ppm) terprediksi 416,1 ppm dengan kalibrasi saat ini dan
+konfliknya belum terselesaikan; validasi multi-titik 0/100/250/500 ppm belum
+lengkap. Audit konsistensi 30-12-2026: konstanta kalibrasi aktif dipertahankan;
+bacaan live 359 ppm 1013 mV $\to$ 445,7 ppm terhadap acuan 353 ppm tidak dapat
+diperbaiki dengan kalibrasi statis; verifikasi suhu/probe/referensi masih tertunda
+dan sensor belum dinyatakan konsisten/tervalidasi.
+Tegangan pin di luar \TdsAdcMinMv--\TdsAdcMaxMv{} mV (80--2300 mV) dianggap modul
+terlepas/wiring fault: riwayat median dikosongkan dan pembacaan ditandai invalid
+(ppm $-1$) sehingga field \code{tds_ppm}/\code{tds_mv} tidak dipublikasikan. Batas
+bawah 80 mV menolak input mengambang/0 mV (aquades 142 mV tetap valid); batas atas
+2300 mV sama dengan AOUT maksimum 2,3 V. Hasil ppm dibatasi
 \TdsValidMin--\TdsValidMax{} ppm.
 
 LCD sengaja tidak menampilkan nilai pH maupun TDS: dua baris 16 karakter sudah
@@ -314,7 +341,8 @@ NTP. \\
 Probe pH & Field \code{ph} dan \code{ph_mv} hilang dari telemetri karena tegangan di
 luar 100--3200 mV; fungsi lain berjalan biasa. \\
 Sensor TDS & Field \code{tds_ppm} dan \code{tds_mv} hilang karena tegangan pin di
-luar \TdsAdcMinMv--\TdsAdcMaxMv{} mV; fungsi lain berjalan biasa. \\
+luar \TdsAdcMinMv--\TdsAdcMaxMv{} mV; riwayat median dikosongkan dan pembacaan
+invalid (ppm $-1$); fungsi lain berjalan biasa. \\
 LCD karakter & Tidak ada tampilan lokal; seluruh fungsi lain berjalan biasa. \\
 \bottomrule
 \end{tabular}

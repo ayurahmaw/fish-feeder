@@ -96,7 +96,7 @@ flowchart LR
 ### 4.2 Hardware Components
 - Mikrokontroler: ESP32
 - Sensor: Sensor Ultrasonik (Pengukur jarak ke permukaan pakan → dikonversi ke level/sisa pakan)
-- Sensor kualitas air (monitoring saja): probe pH DFRobot Gravity V2 (GPIO34) dan sensor TDS analog (SEN0171) di GPIO35 (ADC1_CH7) — AOUT 0–2,3 V masuk langsung tanpa pembagi, catu 3,3–5,5 V; spesifikasi acuan modul TDS analog: rentang 0–1000 ppm, akurasi ±10% F.S. pada 25 °C, tanpa sensor suhu
+- Sensor kualitas air (monitoring saja): probe pH DFRobot Gravity V2 (GPIO34) dan sensor TDS analog DFRobot Gravity Analog TDS (SEN0244) di GPIO35 (ADC1_CH7) — AOUT 0–2,3 V masuk langsung tanpa pembagi, catu 3,3–5,5 V; spesifikasi acuan modul TDS analog: rentang 0–1000 ppm, akurasi ±10% F.S. pada 25 °C, tanpa sensor suhu
 - Aktuator: Motor Servo (Membuka/menutup katup pakan)
 
 ### 4.3 Runtime Components (`dashboard/`)
@@ -175,9 +175,9 @@ Semua topik memakai format `<prefix>/<device_id>/<jenis>`. Prefix default di kod
 | `feeder/<device_id>/command` | platform → device | JSON: `{command_id, type, payload, timestamp}` |
 | `feeder/<device_id>/ack` | device → platform | JSON: `{command_id, result, message, ts}` — **wajib** untuk setiap command |
 
-- **Telemetry payload (target):** `{"device": "feeder01", "state": "idle", "distance_cm": 12.5, "feed_level_pct": 87, "ph": 7.02, "ph_mv": 1523, "tds_ppm": 367.5, "tds_mv": 1000, "ts": "2026-10-02T13:38:14Z"}`
+- **Telemetry payload (target):** `{"device": "feeder01", "state": "idle", "distance_cm": 12.5, "feed_level_pct": 87, "ph": 7.02, "ph_mv": 1523, "tds_ppm": 436.3, "tds_mv": 1000, "ts": "2026-10-02T13:38:14Z"}`
   - Persen sisa pakan dihitung **aplikasi** dari kalibrasi: `pct = (empty_cm − distance_cm) / (empty_cm − full_cm) × 100` (dibatasi 0–100). Aplikasi juga menerima `feed_level_pct` / `level` dari device bila firmware menghitung sendiri.
-  - `ph` (pH terkalibrasi) dan `ph_mv` (tegangan median probe) **opsional**: dihilangkan saat probe tidak valid. `tds_ppm` (TDS hasil polinomial 25 °C × `TDS_CAL_FACTOR`, dibulatkan 1 desimal) dan `tds_mv` (tegangan pin GPIO35 dalam mV, tanpa penskalaan) juga **opsional**: dihilangkan saat tegangan pin di luar 0–2500 mV. Keempatnya **disimpan** di kolom `telemetry` dan dipakai untuk alert. Tidak ada pengukuran suhu; firmware mengasumsikan 25 °C (tanpa kompensasi suhu).
+  - `ph` (pH terkalibrasi) dan `ph_mv` (tegangan median probe) **opsional**: dihilangkan saat probe tidak valid. `tds_ppm` (TDS hasil polinomial 25 °C yang dipetakan piecewise-linear 3 titik, dibulatkan 1 desimal) dan `tds_mv` (tegangan pin GPIO35 dalam mV, tanpa penskalaan) juga **opsional**: dihilangkan saat tegangan pin di luar 80–2300 mV (batas bawah 80 mV menolak input mengambang/0 mV; aquades 142 mV tetap valid; batas atas 2300 mV = AOUT maksimum 2,3 V). Di luar rentang, riwayat median dikosongkan dan pembacaan invalid (ppm -1). Keempatnya **disimpan** di kolom `telemetry` dan dipakai untuk alert. Tidak ada pengukuran suhu; firmware mengasumsikan 25 °C (tanpa kompensasi suhu).
 - **Korelasi:** `command_id` di-echo persis di `ack`; tanpa ack dalam 30 detik → `timeout`.
 - Rincian lengkap kontrak device ada di **§10 Protokol Device**.
 
@@ -253,7 +253,7 @@ Pengujian dan analisis didasarkan pada parameter teknis IT. Target di bawah adal
 4. **NFR-04 Akurasi Penjadwalan:** eksekusi jadwal menyimpang **≤ 60 detik** dari jam terjadwal.
 5. **NFR-05 Keamanan (constraint):** broker MQTT berjalan tanpa autentikasi dan tanpa TLS — hanya untuk jaringan lokal, bukan deployment publik.
 6. **NFR-06 Skala (constraint):** sistem divalidasi untuk **1 device** (`feeder01`); multi-device belum diuji.
-7. **NFR-07 Akurasi Sensor Kualitas Air:** pH dihitung dari kalibrasi tiga titik (buffer 4,01/6,86/9,18) pada firmware; TDS dihitung dengan polinomial 25 °C dikali `TDS_CAL_FACTOR` (default 1.0). Kalibrasi dan kecocokan model pH dicatat pada `Data Uji Excel.xlsx`, sheet `Kalibrasi pH` (10 bacaan per buffer, ambang error ≤ 0,1 pH / 2%); galat TDS dicatat pada sheet `TDS`: titik acuan 0/100/250/500 ppm ×3; batas lulus rata-rata error ≤ 10% dan galat absolut maksimum ≤ 100 ppm (0 ppm dinilai dari galat absolut); target respons 500 ppm ± 50 ppm dalam 120 s; stabil pada 10 bacaan berturut-turut.
+7. **NFR-07 Akurasi Sensor Kualitas Air:** pH dihitung dari kalibrasi tiga titik (buffer 4,01/6,86/9,18) pada firmware; TDS dihitung dengan polinomial 25 °C yang dipetakan piecewise-linear melalui tiga titik kalibrasi (aquades 0 ppm / 142,00 mV; larutan nominal 359 ppm → 353,0 ppm / 880,07 mV pada kalibrasi ulang 16:40; larutan nominal 500 ppm → 486,0 ppm / 1069,07 mV pada kalibrasi ulang 17:06; 30-12-2026; titik B lama 338,004 / 919,83 mV → 351,14 ppm dan titik C lama 377,474597 / 1026,67 mV → 480,444 ppm historis/pre-rekalibrasi). Kalibrasi dan kecocokan model pH dicatat pada `Data Uji Excel.xlsx`, sheet `Kalibrasi pH` (10 bacaan per buffer, ambang error ≤ 0,1 pH / 2%); galat TDS dicatat pada sheet `TDS`: titik acuan 0/100/250/500 ppm ×3; batas lulus rata-rata error ≤ 5% dan galat absolut maksimum ≤ 100 ppm (0 ppm dinilai dari galat absolut); target respons 500 ppm ± 50 ppm dalam 120 s; stabil pada 10 bacaan berturut-turut. Status uji 30-12-2026: kalibrasi ulang B 16:40 (15 bacaan 880,07 mV, SD 0,96); validasi pasca-flash 16:42:11–16:42:38 (10 bacaan 353,8/353,8/351,5/350,1/351,5/351,5/351,5/353,0/353,0/352,5 ppm) rata-rata 352,22 ppm terhadap 353 ppm, SD 1,20, galat rerata bertanda -0,78 ppm (-0,221%), MAE 0,312%, galat maksimum 0,822% (lulus 5%); aquades 142 mV → 0,0 ppm; kalibrasi ulang C 17:06 pada larutan 500 ppm yang masih valid (TDS meter 486 ppm; bacaan meter sesi sebelumnya 465–487); validasi pasca-flash 17:09:13–17:09:40 (10 bacaan 486,0/485,2/484,5/485,2/483,0/483,0/484,5/484,5/481,6/481,6 ppm) rata-rata 483,91 ppm terhadap 486 ppm, SD 1,53, galat rerata bertanda -2,09 ppm (-0,430%), MAE 0,430%, galat maksimum 0,905% (lulus 5%); window 500 ppm 15:54/16:22 dan data statis 359 ppm 14:49/15:10 adalah pre-rekalibrasi/historis; konflik historis 14:06 500 ppm (971,33 mV/480,60 ppm) terprediksi 416,09 ppm (-13,42%) dan belum terselesaikan, perlu sesi baru suhu terkontrol; suhu larutan tidak tercatat dan tidak dikompensasi; validasi multi-titik 0/100/250/500 ppm belum lengkap (bukan validasi multi-titik final). Audit konsistensi 30-12-2026: konstanta kalibrasi aktif tidak diubah; bacaan live 359 ppm 1013 mV → 445,7 ppm terhadap acuan 353 ppm tidak dapat diperbaiki dengan kalibrasi statis; verifikasi suhu/probe/referensi masih tertunda dan sensor belum dinyatakan konsisten/tervalidasi.
 
 ---
 
@@ -302,7 +302,7 @@ Format target firmware (jarak mentah dari sensor ultrasonik — aplikasi yang me
   "feed_level_pct": 87,
   "ph": 7.02,
   "ph_mv": 1523,
-  "tds_ppm": 367.5,
+  "tds_ppm": 436.3,
   "tds_mv": 1000,
   "ts": "2026-09-23T13:00:00Z"
 }
@@ -316,7 +316,7 @@ Format target firmware (jarak mentah dari sensor ultrasonik — aplikasi yang me
 | `feed_level_pct` | alternatif | boleh menggantikan `distance_cm` jika firmware sudah hitung sendiri persen |
 | `ph` | opsional (pH) | pH hasil kalibrasi tiga titik; dihilangkan bila probe invalid (< 100 mV atau > 3200 mV) |
 | `ph_mv` | opsional (pH) | tegangan median probe dalam mV; dihilangkan bersama `ph` |
-| `tds_ppm` | opsional (TDS) | ppm hasil polinomial 25 °C × `TDS_CAL_FACTOR`, dibatasi 0–1000 ppm, dibulatkan 1 desimal; dihilangkan bila tegangan pin di luar 0–2500 mV |
+| `tds_ppm` | opsional (TDS) | ppm hasil polinomial 25 °C yang dipetakan piecewise-linear 3 titik (`TDS_CAL_*`), dibatasi 0–1000 ppm, dibulatkan 1 desimal; dihilangkan bila tegangan pin di luar 80–2300 mV (riwayat median dikosongkan, invalid ppm -1; batas bawah menolak input mengambang/0 mV, aquades 142 mV valid; batas atas 2300 mV = AOUT maksimum 2,3 V) |
 | `tds_mv` | opsional (TDS) | tegangan **pin GPIO35** dalam mV (tanpa penskalaan/pembagi); dihilangkan bersama `tds_ppm` |
 | `ts` | opsional | ISO-8601; DB pakai waktu terima jika tidak ada |
 
@@ -368,7 +368,7 @@ Aturan:
 - [ ] **Abaikan pesan yang topic-nya bukan `feeder/feeder01/command`** (lihat catatan §10.1)
 - [ ] Publish telemetry periodik dengan `distance_cm`
 - [ ] Publish `ph`/`ph_mv` dari probe pH (opsional, dihilangkan saat probe invalid)
-- [ ] Publish `tds_ppm`/`tds_mv` dari sensor TDS analog (SEN0171) di GPIO35 — AOUT 0–2,3 V langsung tanpa pembagi (opsional, dihilangkan saat pin invalid di luar 0–2500 mV)
+- [ ] Publish `tds_ppm`/`tds_mv` dari sensor TDS analog (SEN0244) di GPIO35 — AOUT 0–2,3 V langsung tanpa pembagi (opsional, dihilangkan saat pin invalid di luar 80–2300 mV; riwayat median dikosongkan dan ppm -1)
 - [ ] **Echo `command_id`** di setiap ack, kirim untuk sukses MAUPUN gagal
 - [ ] State `feeding` saat motor jalan
 - [ ] Reconnect otomatis + publish birth ulang saat sambungan kembali
@@ -1280,7 +1280,7 @@ sequenceDiagram
 | NFR-04 | Akurasi penjadwalan | — | firmware `checkLocalSchedule()` | FLOWCHART_PER_INSTANCE A1 |
 | NFR-05 | Keamanan (constraint) | A2 | `broker.py` (anonymous) | MQTT_FOUNDATION_PLAN |
 | NFR-06 | Skala (constraint) | A4 | seed `feeder01` | schema.sql §8 |
-| NFR-07 | Akurasi kualitas air | — | `firmware/esp32_feeder` (`measureTds`, polinomial TDS 25 °C), `config.h` (`TDS_CAL_FACTOR`, `TDS_*`), `hw.cpp` (`phFromMv`) | — |
+| NFR-07 | Akurasi kualitas air | — | `firmware/esp32_feeder` (`measureTds`, polinomial TDS 25 °C), `config.h` (`TDS_CAL_*`, `TDS_*`), `hw.cpp` (`tdsFromMv`, `phFromMv`) | — |
 
 ---
 
@@ -1299,7 +1299,7 @@ sequenceDiagram
 - Firmware device **wajib** meng-ACK semua tipe command (§10.5).
 - Runtime: Python 3.14 + Pipenv (aplikasi), Node **v22** (`sim.js`).
 - `sim.js` saat ini hanya meng-ACK `manual_feed` (+ `ping`); tipe lain akan `timeout` sampai firmware ESP32 menggantikannya.
-- Kalibrasi pH tiga titik (buffer nominal 4,01/6,86/9,18; pH referensi meter 4,00/6,85/9,09 pada buffer 9,18 baru) memakai hasil capture 2026-12-26 di sheet `Kalibrasi pH` (`Data Uji Excel.xlsx`); status kecocokan model KONSISTEN. TDS memakai polinomial 25 °C dengan faktor koreksi satu titik `TDS_CAL_FACTOR` (default 1.0); kalibrasi ulang mengikuti sheet `TDS` (`Data Uji Excel.xlsx`).
+- Kalibrasi pH tiga titik (buffer nominal 4,01/6,86/9,18; pH referensi meter 4,00/6,85/9,09 pada buffer 9,18 baru) memakai hasil capture 2026-12-26 di sheet `Kalibrasi pH` (`Data Uji Excel.xlsx`); status kecocokan model KONSISTEN. TDS memakai polinomial 25 °C yang dipetakan piecewise-linear melalui tiga titik kalibrasi (`TDS_CAL_RAW_A/B/C` → `TDS_CAL_PPM_A/B/C`: 58,486→0 [aquades 142,00 mV]; 323,667507→353,0 [larutan nominal 359 ppm 880,07 mV, kalibrasi ulang 16:40 dengan TDS meter 353 ppm]; 393,600837→486,0 [larutan nominal 500 ppm 1069,07 mV, kalibrasi ulang 17:06 dengan TDS meter 486 ppm; larutan masih valid, bacaan meter sesi sebelumnya 465–487]; 30-12-2026) dengan acuan TDS meter; titik B lama 338,004→351,14 [919,83 mV] dan titik C lama 377,474597→480,444 [1026,67 mV] historis/pre-rekalibrasi. Status uji: kalibrasi ulang B 16:40 (15 bacaan 880,07 mV, SD 0,96); validasi pasca-flash 16:42:11–16:42:38 10 bacaan rata-rata 352,22 ppm terhadap 353 ppm, SD 1,20, galat rerata bertanda -0,78 ppm (-0,221%), MAE 0,312%, galat maksimum 0,822% (lulus 5%); aquades 142 mV → 0,0 ppm; kalibrasi ulang C 17:06 (larutan 500 ppm valid; TDS meter 486 ppm); validasi pasca-flash 17:09:13–17:09:40 10 bacaan 486,0/485,2/484,5/485,2/483,0/483,0/484,5/484,5/481,6/481,6 ppm rata-rata 483,91 ppm terhadap 486 ppm, SD 1,53, galat rerata bertanda -2,09 ppm (-0,430%), MAE 0,430%, galat maksimum 0,905% (lulus 5%); window 500 ppm 15:54/16:22 dan data statis 359 ppm 14:49/15:10 historis/pre-rekalibrasi; konflik historis 14:06 500 ppm (971,33 mV/480,60 ppm) terprediksi 416,09 ppm (-13,42%), belum terselesaikan dan perlu sesi suhu terkontrol; suhu larutan tidak tercatat dan tanpa kompensasi; validasi 0/100/250/500 ppm belum lengkap (bukan validasi multi-titik final; sheet `TDS`, `Data Uji Excel.xlsx`). Audit konsistensi 30-12-2026: konstanta kalibrasi aktif tidak diubah; bacaan live 359 ppm 1013 mV → 445,7 ppm terhadap acuan 353 ppm tidak dapat diperbaiki dengan kalibrasi statis; verifikasi suhu/probe/referensi masih tertunda dan sensor belum dinyatakan konsisten/tervalidasi.
 
 ## 18. RISKS & MITIGATIONS
 | Risiko | Mitigasi |
@@ -1310,7 +1310,7 @@ sequenceDiagram
 | `sim.js` tidak meng-ACK `set_schedule`/`set_threshold`/`set_rtc`/`get_state` | Diketahui & didokumentasikan; firmware ESP32 harus meng-ACK semua tipe. |
 | Ketergantungan instalasi eksternal (brew/mosquitto) pernah terblokir | Broker tertanam (amqtt) menghilangkan ketergantungan pada service eksternal. |
 | Kehilangan data saat reset | Data uji dapat dibuat ulang dari seed `database/schema.sql`. |
-| Akurasi TDS ±10% F.S. dan tanpa kompensasi suhu (firmware asumsi 25 °C) | Nilai absolut diverifikasi lewat sheet `TDS` (0/100/250/500 ppm ×3) dan dikoreksi dengan `TDS_CAL_FACTOR` di `config.h`; tren tetap terpakai untuk demo. |
+| Akurasi TDS ±10% F.S. dan tanpa kompensasi suhu (firmware asumsi 25 °C) | Kalibrasi piecewise-linear 3 titik `TDS_CAL_*` di `config.h` (titik B dikalibrasi ulang 16:40 30-12-2026; titik C 17:06 30-12-2026 pada larutan 500 ppm yang masih valid, TDS meter 486 ppm); aquades 0 ppm; validasi pasca-flash 16:42 10 bacaan rata-rata 352,22 ppm terhadap 353 ppm, SD 1,20, galat rerata bertanda -0,78 ppm (-0,221%), MAE 0,312%, galat maksimum 0,822% (lulus 5%); validasi pasca-flash 17:09 10 bacaan rata-rata 483,91 ppm terhadap 486 ppm, SD 1,53, galat rerata bertanda -2,09 ppm (-0,430%), MAE 0,430%, galat maksimum 0,905% (lulus 5%); window 500 ppm 15:54/16:22 dan data statis 359 ppm 14:49/15:10 dengan kalibrasi lama historis/pre-rekalibrasi; titik B lama 351,14 ppm dan C lama 480,444 ppm historis/pre-rekalibrasi; konflik 14:06 500 ppm (971,33 mV/480,60 ppm) terprediksi 416,09 ppm (-13,42%) dan belum terselesaikan; validasi 0/100/250/500 ppm belum lengkap; suhu tidak tercatat dan tanpa kompensasi; tren tetap terpakai untuk demo. Audit konsistensi 30-12-2026: konstanta kalibrasi aktif tidak diubah; bacaan live 359 ppm 1013 mV → 445,7 ppm terhadap acuan 353 ppm tidak dapat diperbaiki dengan kalibrasi statis; verifikasi suhu/probe/referensi tertunda dan sensor belum dinyatakan konsisten/tervalidasi. |
 | Lonjakan arus servo mengganggu ADC | Model servo state machine + bypass 100 nF di modul; pembacaan pH/TDS memakai median 5 sampel. |
 | DB lama tanpa kolom air | `db.init_db()` menambah kolom, membangun ulang `notifications`, dan membuat ulang view secara idempoten (kolom dan tipe lama dibersihkan). |
 
@@ -1443,10 +1443,10 @@ Catatan:
 | **command_id** | ID unik command, di-echo di ack untuk korelasi. |
 | **ack** | Balasan device atas sebuah command (sukses/gagal). |
 | **Telemetry** | Data berkala dari device (jarak sensor, state, pH, TDS). |
-| **TDS** | *Total Dissolved Solids* — padatan terlarut total air, diukur `sensor TDS analog (SEN0171)` di GPIO35; satuan ppm. |
-| **ppm** | *Parts per million* (mg/L) — satuan TDS; hasil polinomial 25 °C dikali `TDS_CAL_FACTOR`, dibatasi 0–1000 ppm. |
-| **sensor TDS analog (SEN0171)** | Modul TDS analog 3,3–5,5 V, AOUT 0–2,3 V (0–1000 ppm, ±10% F.S. pada 25 °C, tanpa sensor suhu) yang masuk langsung ke GPIO35 (ADC1_CH7) tanpa pembagi tegangan. |
-| **TDS_CAL_FACTOR** | Faktor koreksi satu titik TDS di `config.h` (default 1.0 = polinomial apa adanya). |
+| **TDS** | *Total Dissolved Solids* — padatan terlarut total air, diukur `sensor TDS analog (SEN0244)` di GPIO35; satuan ppm. |
+| **ppm** | *Parts per million* (mg/L) — satuan TDS; hasil polinomial 25 °C yang dipetakan piecewise-linear 3 titik, dibatasi 0–1000 ppm. |
+| **sensor TDS analog (SEN0244)** | Modul DFRobot Gravity Analog TDS Sensor SEN0244: 3,3–5,5 V, AOUT 0–2,3 V (0–1000 ppm, ±10% F.S. pada 25 °C, tanpa sensor suhu) yang masuk langsung ke GPIO35 (ADC1_CH7) tanpa pembagi tegangan; tegangan valid 80–2300 mV. |
+| **TDS_CAL_*** | Titik kalibrasi TDS di `config.h` (`RAW_A/B/C` → `PPM_A/B/C`): 58,486→0 (aquades, 142,00 mV); 323,667507→353,0 (larutan nominal 359 ppm, 880,07 mV, kalibrasi ulang 16:40 dengan TDS meter 353 ppm); 393,600837→486,0 (larutan nominal 500 ppm, 1069,07 mV, kalibrasi ulang 17:06 dengan TDS meter 486 ppm); 30-12-2026, piecewise-linear. Titik B lama 338,004→351,14 (919,83 mV) dan titik C lama 377,474597→480,444 (1026,67 mV) historis/pre-rekalibrasi. Titik historis 14:06 (971,33 mV/480,6 ppm) digantikan; dengan B/C baru terprediksi 416,09 ppm (-13,42%), konflik belum terselesaikan. Audit konsistensi 30-12-2026: konstanta kalibrasi aktif tidak diubah; live 359 ppm 1013 mV → 445,7 ppm vs acuan 353 ppm tidak dapat diperbaiki dengan kalibrasi statis; verifikasi suhu/probe/referensi tertunda. |
 | **State** | Snapshot kondisi lengkap device (jadwal, RTC, level pakan) dari topik `state`. |
 | **Portion** | Satuan porsi pakan yang diberikan servo. |
 | **Hopper** | Wadah/penampung pakan yang diukur levelnya oleh sensor ultrasonik. |

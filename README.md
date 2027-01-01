@@ -17,7 +17,7 @@ and monitoring, running entirely in one Python process before the real ESP32 fir
   ingests device traffic, alert evaluation, ack correlation, the timeout sweeper, an embedded
   SQLite database, and the Streamlit monitoring/control UI.
 - **`firmware/esp32_feeder/`** — Arduino IDE sketch for the real device: HC-SR04 level sensing,
-  pH probe (GPIO34) and sensor TDS analog (SEN0171) on GPIO35 (AOUT 0–2.3 V direct, no divider),
+  pH probe (GPIO34) and sensor TDS analog (SEN0244) on GPIO35 (AOUT 0–2.3 V direct, no divider),
   SG90 gate, DS3231 clock, LCD1602 status display, local schedules, full ACK coverage.
 - **`sim.js`** — stands in for the ESP32: stable client id, birth/LWT, periodic telemetry
   (feed level + drifting pH/TDS), feed-level tracking, manual-feed acks.

@@ -119,7 +119,7 @@
 #define PH_CAL_MV_C 1275.0f
 
 // ===========================================================================
-// TDS analog (SEN0171) — AOUT 0-2.3 V langsung ke GPIO35, tanpa pembagi
+// TDS analog (SEN0244) — AOUT 0-2.3 V langsung ke GPIO35, tanpa pembagi
 // ===========================================================================
 // Spesifikasi referensi DFRobot Gravity Analog TDS (SEN0244): suplai 3,3-5,5 V,
 // keluaran analog 0-2,3 V, rentang 0-1000 ppm, akurasi +/-10% F.S. pada 25 C,
@@ -130,16 +130,33 @@
 #define TDS_SAMPLES 5
 
 // Di luar rentang tegangan pin (mV) dianggap sensor tidak terpasang/wiring
-// fault. Batas atas 2500 mV memberi headroom di atas AOUT maksimum 2,3 V.
-#define TDS_ADC_MIN_MV 0
-#define TDS_ADC_MAX_MV 2500
+// fault. Batas bawah 80 mV menolak input mengambang/0 mV (aquades 142 mV);
+// batas atas 2300 mV = AOUT maksimum 2,3 V.
+#define TDS_ADC_MIN_MV 80
+#define TDS_ADC_MAX_MV 2300
 #define TDS_VALID_MIN_PPM 0.0f
 #define TDS_VALID_MAX_PPM 1000.0f
 
-// Konversi 25 C: V = mV/1000, raw = (133.42*V^3 - 255.86*V^2 + 857.39*V) * 0.5,
-// ppm = raw * TDS_CAL_FACTOR, lalu di-clamp ke 0..1000 ppm.
-// Faktor koreksi hasil kalibrasi; 1.0 = formula pabrikan apa adanya.
-#define TDS_CAL_FACTOR 1.0f
+// Konversi 25 C: V = mV/1000, raw = (133.42*V^3 - 255.86*V^2 + 857.39*V) * 0.5.
+// Kalibrasi 3 titik (30-12-2026) memetakan raw (tanpa satuan) ke ppm acuan
+// TDS meter secara piecewise-linear (pola sama dengan kalibrasi pH):
+//   A aquades : raw  58,486 (142,00 mV)      ->   0,0 ppm
+//   B 359 ppm : raw 323,667507 (880,07 mV)   -> 353,0 ppm (rekalibrasi 16:40, meter 353)
+//   C 500 ppm : raw 393,600837 (1069,07 mV)  -> 486,0 ppm (rekalibrasi 17:06, meter 486)
+// C lama 377,474597 (1026,67 mV / 480,444 ppm) diganti karena sensor bergeser
+// ke 1069,07 mV pada larutan 500 ppm yang sama (meter 486 ppm, larutan valid).
+// B lama 338,004 (919,83 mV / 351,14 ppm) diganti karena sensor bergeser
+// ke 880,07 mV pada larutan 359 ppm yang sama (meter 353 ppm).
+// Historis 14:06 (971,33 mV / 480,6 ppm) terprediksi ~416,09 ppm (-13,42%)
+// dengan B/C baru; konflik dan ketiadaan kompensasi suhu (asumsi 25 C, suhu
+// tidak dicatat) tercatat di .omp/orchestra/tds-500-fit.md.
+// Segmen terakhir diekstrapolasi ke atas; clamp 0..1000 ppm.
+#define TDS_CAL_RAW_A 58.486f
+#define TDS_CAL_PPM_A 0.0f
+#define TDS_CAL_RAW_B 323.667507f
+#define TDS_CAL_PPM_B 353.0f
+#define TDS_CAL_RAW_C 393.600837f
+#define TDS_CAL_PPM_C 486.0f
 
 // ===========================================================================
 // Timing (no delay() in loop(); everything is millis()-driven)

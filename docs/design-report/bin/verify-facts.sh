@@ -53,7 +53,12 @@ else
     TDS_SAMPLES:TdsSamples
     TDS_ADC_MIN_MV:TdsAdcMinMv
     TDS_ADC_MAX_MV:TdsAdcMaxMv
-    TDS_CAL_FACTOR:TdsCalFactor
+    TDS_CAL_RAW_A:TdsCalRawA
+    TDS_CAL_PPM_A:TdsCalPpmA
+    TDS_CAL_RAW_B:TdsCalRawB
+    TDS_CAL_PPM_B:TdsCalPpmB
+    TDS_CAL_RAW_C:TdsCalRawC
+    TDS_CAL_PPM_C:TdsCalPpmC
     TDS_VALID_MIN_PPM:TdsValidMin
     TDS_VALID_MAX_PPM:TdsValidMax
     PORTION_OPEN_MS:PortionOpenMs

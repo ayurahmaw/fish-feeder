@@ -6,7 +6,7 @@
 Sistem dibangun sebagai dua proses yang longgar terikat. Proses pertama adalah
 \textbf{node perangkat}: satu sketch Arduino di \BoardName{} yang hanya mengenal
 WiFi, broker MQTT, sensor ultrasonik, servo, modul RTC, LCD, probe pH, dan sensor
-TDS analog (SEN0171). Proses kedua adalah
+TDS analog (SEN0244). Proses kedua adalah
 \textbf{platform}: satu proses Python yang di dalamnya broker MQTT, worker ingesti,
 sweeper, basis data SQLite, dan dashboard Streamlit hidup bersama. Keduanya tidak
 pernah memanggil satu sama lain; satu-satunya jalur komunikasi adalah pesan MQTT

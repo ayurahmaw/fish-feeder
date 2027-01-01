@@ -124,12 +124,24 @@ float phFromMv(float mv) {
 }
 
 // Formula pabrikan pada 25 C, tanpa kompensasi suhu:
-// V = mV/1000; raw = (133.42*V^3 - 255.86*V^2 + 857.39*V) * 0.5;
-// ppm = raw * TDS_CAL_FACTOR. Hasil di-clamp ke rentang valid 0..1000 ppm.
+// V = mV/1000; raw = (133.42*V^3 - 255.86*V^2 + 857.39*V) * 0.5.
+// Kalibrasi 3 titik piecewise-linear raw -> ppm (TDS_CAL_* di config.h),
+// lalu hasil di-clamp ke rentang valid 0..1000 ppm.
 float tdsFromMv(float mv) {
   const float v = mv / 1000.0f;
   const float raw = (133.42f * v * v * v - 255.86f * v * v + 857.39f * v) * 0.5f;
-  float ppm = raw * TDS_CAL_FACTOR;
+  const float slopeBC =
+      (TDS_CAL_PPM_C - TDS_CAL_PPM_B) / (TDS_CAL_RAW_C - TDS_CAL_RAW_B);
+  float ppm = TDS_CAL_PPM_A;
+  if (raw >= TDS_CAL_RAW_C) {
+    ppm = TDS_CAL_PPM_C + (raw - TDS_CAL_RAW_C) * slopeBC;
+  } else if (raw >= TDS_CAL_RAW_B) {
+    ppm = TDS_CAL_PPM_B + (raw - TDS_CAL_RAW_B) * slopeBC;
+  } else if (raw > TDS_CAL_RAW_A) {
+    ppm = TDS_CAL_PPM_A + (raw - TDS_CAL_RAW_A) *
+                              (TDS_CAL_PPM_B - TDS_CAL_PPM_A) /
+                              (TDS_CAL_RAW_B - TDS_CAL_RAW_A);
+  }
   if (ppm < TDS_VALID_MIN_PPM) {
     ppm = TDS_VALID_MIN_PPM;
   }
@@ -347,7 +359,10 @@ TdsReading readTds() {
   out.mv = pinMv;
 
   // Di luar rentang = sensor tidak terpasang, kabel lepas, atau wiring fault.
+  // Kosongkan riwayat median supaya sampel lama tidak muncul lagi setelah
+  // sensor tersambung kembali.
   if (pinMv < TDS_ADC_MIN_MV || pinMv > TDS_ADC_MAX_MV) {
+    resetTdsFilter();
     return out;
   }
 
@@ -378,7 +393,8 @@ TdsReading readTds() {
 
   out.mv = sorted[tdsStored / 2];
   out.ppm = tdsFromMv(out.mv);
-  out.valid = out.ppm >= TDS_VALID_MIN_PPM;
+  // Lolos cek rentang pin dan ppm sudah di-clamp -> pembacaan valid.
+  out.valid = true;
   return out;
 }
 

@@ -6,7 +6,7 @@
 Node perangkat terdiri atas satu papan pengendali dan enam modul: sensor
 ultrasonik sebagai pengukur jarak, motor servo sebagai penggerak gate pakan, modul
 RTC sebagai penjaga waktu, LCD karakter sebagai penampil lokal, probe pH, dan
-sensor TDS analog (SEN0171) sebagai pemantau kualitas air.
+sensor TDS analog (SEN0244) sebagai pemantau kualitas air.
 \figref{fig:hw-block-diagram} menunjukkan hubungan antar blok beserta jenis
 antarmukanya. Semua modul berbagi ground yang sama; yang berbeda adalah jalur
 antarmukanya: sensor memakai dua GPIO diskret, servo memakai satu kanal PWM,
@@ -48,7 +48,7 @@ LCD1602 + backpack PCF8574 & 3.3 V & I\textsuperscript{2}C \AddrLcd{} atau
 \AddrLcdAlt & Alamat bergantung jumper backpack; dipindai otomatis. \\
 Modul pH DFRobot Gravity V2 & 5 V & AOUT analog (ADC1) & Keluaran modul 0--3.0 V,
 masuk langsung ke GPIO \PinPh{} tanpa pembagi; butuh bypass 100 nF. \\
-Sensor TDS analog (SEN0171) & \TdsSupplyMin--\TdsSupplyMax{} V & AOUT analog (ADC1) &
+Sensor TDS analog (SEN0244) & \TdsSupplyMin--\TdsSupplyMax{} V & AOUT analog (ADC1) &
 Keluaran analog 0--\TdsOutputMax{} V ke GPIO \PinTds{} langsung tanpa pembagi;
 butuh bypass 100 nF. \\
 Resistor pembagi & -- & 1 k$\Omega$ dan 2 k$\Omega$ & Menurunkan \code{ECHO} 5 V
@@ -107,7 +107,7 @@ pembacaan pH.
 
 \subsection{Sensor TDS Analog}
 
-Sensor TDS analog (SEN0171) bekerja pada suplai \TdsSupplyMin--\TdsSupplyMax{} V
+Sensor TDS analog (SEN0244) bekerja pada suplai \TdsSupplyMin--\TdsSupplyMax{} V
 dan mengeluarkan tegangan analog 0--\TdsOutputMax{} V, sehingga keluarannya dapat
 masuk langsung ke GPIO \PinTds{} tanpa pembagi. Spesifikasi dan rumus konversi
 mengacu pada DFRobot Gravity Analog TDS Sensor (SEN0244). Jalur \code{AOUT}

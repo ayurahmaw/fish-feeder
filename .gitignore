@@ -71,6 +71,10 @@ Data Uji/*.mp4
 Data Uji/*.mov
 Data Uji/*.backup-*.xlsx
 
+# Local TDS test logs and scratch playground
+Data Uji/uji-tds/
+playground/
+
 # Paper drafts (local documents)
 docs/paper/
 

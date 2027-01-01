@@ -79,21 +79,58 @@ Nilai lama 5.0/25.0 sudah **tidak dipakai** (dimigrasi 2026-11-19).
 - `PH_ADC_MIN_MV` = 100, `PH_ADC_MAX_MV` = 3200; di luar itu `ph`/`ph_mv` dihilangkan.
 - Tidak ada pengukuran/kompensasi suhu.
 
-### 3.2 TDS — sensor TDS analog (SEN0171)
+### 3.2 TDS — sensor TDS analog (SEN0244)
 
-- Label komponen: `sensor TDS analog (SEN0171)`. Spesifikasi dan rumus mengacu pada
-  DFRobot Gravity Analog TDS Sensor (SEN0244): suplai 3.3–5.5 V, keluaran analog
-  0–2.3 V, rentang 0–1000 ppm, akurasi ±10% F.S. pada 25 °C, tanpa sensor suhu.
+- Label komponen: `sensor TDS analog (SEN0244)`, DFRobot Gravity Analog TDS Sensor
+  SEN0244: suplai 3.3–5.5 V, keluaran analog 0–2.3 V, rentang 0–1000 ppm,
+  akurasi ±10% F.S. pada 25 °C, tanpa sensor suhu.
 - `PIN_TDS_ADC` = 35 (ADC1_CH7). `AOUT` masuk **langsung** ke GPIO35 tanpa divider;
   tidak ada pembagi tegangan dan tidak ada skala balik di firmware.
 - `TDS_INTERVAL_MS` = 3000, `TDS_SAMPLES` = 5 → median 15 detik.
-- `TDS_ADC_MIN_MV` = 0, `TDS_ADC_MAX_MV` = 2500 (tegangan pin, tanpa skala).
+- `TDS_ADC_MIN_MV` = 80, `TDS_ADC_MAX_MV` = 2300 (tegangan pin, tanpa skala).
+  Batas bawah 80 mV menolak input mengambang/0 mV (aquades 142,00 mV tetap valid);
+  batas atas 2300 mV = AOUT maksimum 2,3 V. Tegangan di luar rentang dianggap modul
+  tidak terpasang/wiring fault: riwayat median dikosongkan (`resetTdsFilter()`) dan
+  pembacaan invalid dengan ppm -1, sehingga `tds_ppm`/`tds_mv` dihilangkan.
 - Konversi pada 25 °C, dengan `V = mV/1000`:
   `raw = (133.42*V^3 - 255.86*V^2 + 857.39*V) * 0.5`;
-  `ppm = raw * TDS_CAL_FACTOR`, `TDS_CAL_FACTOR` = 1.0; hasil dibatasi
-  `TDS_VALID_MIN_PPM` = 0.0 … `TDS_VALID_MAX_PPM` = 1000.0.
-- Contoh: 1000 mV (`V` = 1.000) → 367.5 ppm.
-- Tidak ada kompensasi suhu; firmware mengasumsikan 25 °C.
+  lalu `raw` dipetakan ke ppm secara piecewise-linear melalui tiga titik kalibrasi
+  30-12-2026 (raw → ppm): 58.486 → 0.0 (aquades, 142,00 mV); 323.667507 → 353.0
+  (larutan nominal 359 ppm, 880,07 mV, kalibrasi ulang 16:40 dengan TDS meter
+  353 ppm); 393.600837 → 486.0 (larutan nominal 500 ppm, 1069,07 mV, kalibrasi
+  ulang 17:06 dengan TDS meter 486 ppm). Acuan B = pembacaan TDS meter 353 ppm pada
+  larutan nominal 359 ppm (capture live 16:40: 15 bacaan, rata-rata 880,07 mV,
+  SD 0,96 mV); acuan C = pembacaan TDS meter 486 ppm pada larutan nominal 500 ppm
+  yang masih valid (bacaan meter pada sesi sebelumnya 465–487); aquades: 0/0.
+  Titik B lama 338.004 → 351.14 (919,83 mV; acuan rata-rata
+  353/352/350/352/351/350/350 = 351.14) dan titik C lama 377.474597 → 480.444
+  (1026,67 mV) sudah digantikan dan merupakan data historis/pre-rekalibrasi.
+  Di bawah titik A hasil 0; di atas titik C diekstrapolasi memakai segmen B–C
+  (slope 1.901811 ppm/raw); hasil dibatasi `TDS_VALID_MIN_PPM` = 0.0 …
+  `TDS_VALID_MAX_PPM` = 1000.0.
+- Contoh: 1000 mV (`V` = 1.000) → raw 367.475 → 436.31 ppm (≈ 436.3) pada
+  segmen B–C (slope 1.901811 ppm/raw). (raw 367.647 adalah 1000,46 mV →
+  ≈ 436.64 ppm.)
+- Status uji 30-12-2026: kalibrasi ulang B 16:40 (15 bacaan 880,07 mV, SD 0,96) lalu
+  validasi pasca-flash 16:42:11–16:42:38, 10 bacaan 353,8/353,8/351,5/350,1/351,5/
+  351,5/351,5/353,0/353,0/352,5 ppm, rata-rata 352,22 ppm terhadap 353 ppm, SD 1,20,
+  galat rerata bertanda -0,78 ppm (-0,221%), MAE 0,312%, galat maksimum 0,822%
+  (lulus 5%). Kalibrasi ulang C 17:06 (larutan 500 ppm masih valid; TDS meter
+  486 ppm) lalu validasi pasca-flash 17:09:13–17:09:40, 10 bacaan
+  486,0/485,2/484,5/485,2/483,0/483,0/484,5/484,5/481,6/481,6 ppm, rata-rata
+  483,91 ppm terhadap 486 ppm, SD 1,53, galat rerata bertanda -2,09 ppm (-0,430%),
+  MAE 0,430%, galat maksimum 0,905% (lulus 5%). Aquades tetap 142 mV → 0.0 ppm.
+  Konflik historis 14:06 500 ppm (971,33 mV/480,60 ppm) terprediksi 416,09 ppm
+  (-13,42%) dengan kalibrasi saat ini dan belum terselesaikan; perlu sesi baru
+  suhu terkontrol. Riwayat 1000,46 mV/458 ppm terprediksi 436,64 ppm (-4,66%).
+  Window 500 ppm 15:54 (1024,08 mV) dan 16:22 (1013,90 mV), data statis 359 ppm
+  14:49/15:10, serta live 500 ppm 15:43 dengan C lama adalah
+  pre-rekalibrasi/historis. Suhu larutan pada titik aktif tidak tercatat; tidak ada
+  kompensasi suhu. Validasi multi-titik 0/100/250/500 ppm belum lengkap; belum ada
+  validasi multi-titik final. Audit konsistensi 30-12-2026: konstanta kalibrasi aktif
+  tidak diubah; bacaan live 359 ppm 1013 mV → 445,7 ppm terhadap acuan 353 ppm
+  (+26,26%) tidak dapat diperbaiki dengan kalibrasi statis; verifikasi
+  suhu/probe/referensi masih tertunda dan sensor belum dinyatakan konsisten/tervalidasi.
 - Ambang default platform `devices.tds_max_ppm` = 500 ppm.
 
 ---
@@ -216,13 +253,14 @@ Handler `handle_state`:
 
 telemetry:
 ```json
-{"device":"feeder-64008c","state":"idle","distance_cm":10.0,"feed_level_pct":50,"ph":7.02,"ph_mv":1523,"tds_ppm":367.5,"tds_mv":1000,"ts":"2026-11-19T13:00:00"}
+{"device":"feeder-64008c","state":"idle","distance_cm":10.0,"feed_level_pct":50,"ph":7.02,"ph_mv":1523,"tds_ppm":436.3,"tds_mv":1000,"ts":"2026-11-19T13:00:00"}
 ```
 `state` ∈ `idle|feeding|error` (`error` bila jarak invalid). Field dihilangkan bila tidak diketahui.
 `ph`/`ph_mv` opsional (hilang bila probe invalid). `tds_ppm` (dibulatkan satu desimal;
 parser menerima alias `tds` dan `ppm`, batas 0–1000) serta `tds_mv` (integer mV terukur
 di GPIO35 tanpa skala; alias `tdsMv`) opsional (hilang bila tegangan pin di luar
-0–2500 mV). Keempatnya disimpan di tabel `telemetry`.
+80–2300 mV; di luar rentang riwayat median dikosongkan dan pembacaan invalid ppm -1).
+Keempatnya disimpan di tabel `telemetry`.
 
 ack:
 ```json
@@ -342,9 +380,23 @@ Temuan (untuk Bab 9, jangan "diperbaiki"):
 2. `feeding_logs.schedule_id` tidak pernah diisi (`insert_scheduled_feeding_log` menulis NULL).
 3. `commands.status = 'pending'` ada di CHECK dan sweep, tetapi `insert_command` selalu menulis `sent`.
 4. `DEVICE_OFFLINE_SEC` (45 s) ada karena broker tertanam tidak menutup sesi client yang diam.
-5. `TDS_CAL_FACTOR` = 1.0 masih nilai bawaan; pembacaan ppm absolut belum terverifikasi
-   sampai sheet TDS diisi dan `config.h` + `facts.tex` diselaraskan (rentang 0–1000 ppm,
-   akurasi ±10% F.S.).
+5. `TDS_CAL_RAW_A/B/C` dan `TDS_CAL_PPM_A/B/C` memakai kalibrasi tiga titik
+   30-12-2026 (aquades 142,00 mV → 0 ppm; larutan nominal 359 ppm 880,07 mV →
+   353,0 ppm pada kalibrasi ulang 16:40; larutan nominal 500 ppm 1069,07 mV →
+   486,0 ppm pada kalibrasi ulang 17:06; acuan TDS meter). Titik B lama
+   338,004 → 351,14 (919,83 mV) dan titik C lama 377,474597 → 480,444 (1026,67 mV)
+   sudah digantikan dan historis/pre-rekalibrasi. Verifikasi pasca-flash 16:42:11–16:42:38:
+   aquades 142 mV → 0,0 ppm; 10 bacaan 359 ppm rata-rata 352,22 ppm, SD 1,20,
+   galat rerata bertanda -0,78 ppm (-0,221%), MAE 0,312%, galat maksimum 0,822%
+   terhadap 353 ppm (lulus 5%). Verifikasi pasca-flash 17:09:13–17:09:40 pada
+   larutan 500 ppm yang masih valid (TDS meter 486 ppm): 10 bacaan rata-rata
+   483,91 ppm, SD 1,53, galat rerata bertanda -2,09 ppm (-0,430%), MAE 0,430%,
+   galat maksimum 0,905% terhadap 486 ppm (lulus 5%). Window 500 ppm 15:54
+   (1024,08 mV) dan 16:22 (1013,90 mV) diukur sebelum kalibrasi ulang B/C dan
+   historis/pre-rekalibrasi. Konflik historis 14:06 500 ppm (971,33 mV/480,60 ppm)
+   terprediksi 416,09 ppm (-13,42%) dan belum terselesaikan; perlu sesi baru suhu
+   terkontrol. Suhu larutan tidak tercatat dan tidak dikompensasi. Validasi
+   0/100/250/500 ppm belum lengkap; akurasi ±10% F.S. masih spesifikasi modul.
 
 ---
 
