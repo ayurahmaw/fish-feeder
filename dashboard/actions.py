@@ -42,7 +42,7 @@ def confirm_feed(portions: int) -> None:
     st.caption(t("confirm_feed_sub"))
     st.markdown(f"**{t('device')}** · {device['name']} (`{device['device_code']}`)")
     st.markdown(f"**{t('amount')}** · {portions} {t('portions')}")
-    st.markdown(f"**{t('action')}** · {t('open_servo')}")
+    st.markdown(f"**{t('action')}** · {t('open_stepper')}")
     st.warning(t("confirm_warning"))
     st.caption(f"ACK timeout · {COMMAND_TIMEOUT_SEC}s")
 

@@ -3,24 +3,29 @@
 
 \section{Gambaran Blok Perangkat Keras}
 
-Node perangkat terdiri atas satu papan pengendali dan enam modul: sensor
-ultrasonik sebagai pengukur jarak, motor servo sebagai penggerak gate pakan, modul
-RTC sebagai penjaga waktu, LCD karakter sebagai penampil lokal, probe pH, dan
-sensor TDS analog (SEN0244) sebagai pemantau kualitas air.
+Node perangkat terdiri atas satu papan pengendali dan tujuh modul: sensor
+ultrasonik sebagai pengukur jarak, motor stepper 28BYJ-48 beserta driver
+ULN2003A sebagai penggerak gate pakan, sensor suhu DS18B20 sebagai pengukur suhu
+air, modul RTC sebagai penjaga waktu, LCD karakter sebagai penampil lokal,
+probe pH, dan sensor TDS analog (SEN0244) sebagai pemantau kualitas air.
 \figref{fig:hw-block-diagram} menunjukkan hubungan antar blok beserta jenis
 antarmukanya. Semua modul berbagi ground yang sama; yang berbeda adalah jalur
-antarmukanya: sensor memakai dua GPIO diskret, servo memakai satu kanal PWM,
-RTC dan LCD berbagi satu bus I\textsuperscript{2}C, sedangkan kedua sensor
-kualitas air memakai ADC1.
+antarmukanya: sensor ultrasonik memakai dua GPIO diskret, driver stepper memakai
+empat GPIO diskret (IN1--IN4) yang diteruskan ke kumparan motor, DS18B20 memakai
+satu jalur 1-Wire dengan pull-up, RTC dan LCD berbagi satu bus
+I\textsuperscript{2}C, sedangkan kedua sensor kualitas air memakai ADC1.
 
 \figuretikz[\linewidth]{hw-block-diagram}{Blok perangkat keras node: papan \BoardName{} dengan
-sensor ultrasonik, motor servo, modul RTC, LCD karakter, probe pH, dan sensor
-TDS analog beserta jenis antarmukanya.}{fig:hw-block-diagram}
+sensor ultrasonik, motor stepper 28BYJ-48 dan driver ULN2003A, sensor suhu
+DS18B20, modul RTC, LCD karakter, probe pH, dan sensor TDS analog beserta jenis
+antarmukanya.}{fig:hw-block-diagram}
 
-Setiap modul diperiksa keberadaannya saat \code{setup()} dan setiap fungsi
+Sebagian besar modul diperiksa keberadaannya saat \code{setup()} dan setiap fungsi
 perangkat keras mengembalikan nilai yang dapat diperiksa pemanggilnya, sehingga
 modul yang tidak terdeteksi hanya menghilangkan kemampuan terkait, bukan
-menghentikan program (\chapref{ch:04-firmware}).
+menghentikan program (\chapref{ch:04-firmware}). Motor stepper tidak memiliki
+umpan balik listrik: setelah keempat pin IN1--IN4 driver diinisialisasi sebagai
+keluaran, motor dianggap siap pada posisi tertutup.
 
 \section{Daftar Komponen}
 
@@ -40,23 +45,34 @@ antarmukanya. Kolom catatan memuat hal yang paling mudah salah saat perakitan.
 menyuplai 3.3 V untuk modul I\textsuperscript{2}C. \\
 Sensor ultrasonik HC-SR04 & 5 V & 2 GPIO diskret & \code{TRIG} menerima 3.3 V;
 \code{ECHO} mengeluarkan 5 V sehingga wajib dibagi tegangan. \\
-Motor servo SG90 & 5 V & PWM \ServoFreq{} Hz & Jangan diberi 3.3 V; arus stall
-besar saat mulai bergerak. \\
+Motor stepper 28BYJ-48 & 5 VDC & 5 kabel (1 common + 4 koil) & Unipolar
+4 fase, gearbox internal 1:64, \StepperStepsPerRev{} langkah penuh per putaran;
+kabel merah (common) ke +5 V motor, empat kabel koil ke OUT1--OUT4. \\
+Driver ULN2003A / ULN2003APG & 5 V & IN1--IN4 dari ESP32; OUT1--OUT4 ke motor &
+Array Darlington untuk empat fasa motor; pin 8 GND, pin 9 COM ke +5 V motor;
+logika high 3.3 V dapat diterima; tidak memerlukan pustaka tambahan. \\
+Sensor suhu DS18B20 & 3.3 V & 1-Wire, DQ GPIO \PinTemp & VDD 3V3, GND, DQ ke
+GPIO \PinTemp{} dengan pull-up R3 $\parallel$ R4 = dua 10 k$\Omega$ paralel
+(5 k$\Omega$ ekuivalen) ke 3V3; jangan diberi 5 V karena GPIO tidak 5 V tolerant. \\
 Modul RTC DS3231 & 3.3 V & I\textsuperscript{2}C \AddrRtc & Butuh sel koin CR2032
 agar waktu bertahan saat daya putus. \\
 LCD1602 + backpack PCF8574 & 3.3 V & I\textsuperscript{2}C \AddrLcd{} atau
 \AddrLcdAlt & Alamat bergantung jumper backpack; dipindai otomatis. \\
 Modul pH DFRobot Gravity V2 & 5 V & AOUT analog (ADC1) & Keluaran modul 0--3.0 V,
-masuk langsung ke GPIO \PinPh{} tanpa pembagi; butuh bypass 100 nF. \\
+masuk langsung ke GPIO \PinPh{} tanpa pembagi; butuh bypass 100 nF C2. \\
 Sensor TDS analog (SEN0244) & \TdsSupplyMin--\TdsSupplyMax{} V & AOUT analog (ADC1) &
 Keluaran analog 0--\TdsOutputMax{} V ke GPIO \PinTds{} langsung tanpa pembagi;
-butuh bypass 100 nF. \\
-Resistor pembagi & -- & 1 k$\Omega$ dan 2 k$\Omega$ & Menurunkan \code{ECHO} 5 V
-menjadi sekitar 3.3 V. \\
-Kapasitor elektrolit & 5 V & 470--1000 µF & Melintang VCC dan GND rel servo
-sebagai penahan lonjakan arus (bulk); bukan pengganti bypass 100 nF. \\
-Kapasitor keramik & 5 V & 100 nF, dua buah & Bypass di VCC--GND tiap modul analog
-(J3 pH dan J4 TDS), dipasang sedekat mungkin dengan modulnya. \\
+butuh bypass 100 nF C3. \\
+Resistor pembagi R1, R2 & -- & 1 k$\Omega$ dan 2 k$\Omega$ & Menurunkan \code{ECHO}
+5 V menjadi sekitar 3.3 V. \\
+Resistor pull-up R3, R4 & -- & 10 k$\Omega$, dua buah (paralel 5 k$\Omega$) &
+Pull-up jalur DQ DS18B20 ke 3V3; R3 dan R4 dipasang paralel antara DQ dan 3V3. \\
+Kapasitor elektrolit C1 & 5 V & 470--1000 µF & Melintang +5 V motor dan GND dekat
+driver sebagai penahan lonjakan arus (bulk); bukan pengganti bypass 100 nF. \\
+Kapasitor keramik C2, C3 & 5 V & 100 nF, dua buah & Bypass VCC--GND modul analog
+pH (C2) dan TDS (C3), dipasang sedekat mungkin dengan modulnya. \\
+Kapasitor keramik C4 & 5 V & 100 nF & Bypass +5 V--GND driver ULN2003A, dipasang
+dekat driver. \\
 Sel koin CR2032 & 3 V & Soket DS3231 & Tanpa sel, jam kembali tidak valid setiap
 kali daya putus. \\
 \bottomrule
@@ -67,25 +83,29 @@ kali daya putus. \\
 
 \section{Skema Rangkaian}
 
-\figref{fig:hw-schematic} menggambarkan sambungan listrik yang harus dibuat. Lima
-hal perlu ditekankan karena kelimanya adalah sumber kegagalan yang paling sering
-muncul pada prototipe: pembagi tegangan pada \code{ECHO}, sambungan \code{AOUT}
-sensor TDS langsung ke pin ADC tanpa pembagi, sumber daya servo, ground bersama,
-dan pembagian peran kapasitor (bulk 470--1000 µF pada rel servo versus bypass
-100 nF di tiap modul analog).
+\figref{fig:hw-schematic} menggambarkan sambungan listrik yang harus dibuat dalam
+gaya skema EDA (Proteus/Eagle): simbol tiap komponen dengan jalur sinyal dan
+jalur dayanya. Enam hal perlu ditekankan karena keenamnya adalah sumber kegagalan
+yang paling sering muncul pada prototipe: pembagi tegangan pada \code{ECHO},
+sambungan \code{AOUT} sensor TDS langsung ke pin ADC tanpa pembagi, pull-up
+DS18B20 ke 3V3, sumber daya motor stepper dan driver ULN2003A, ground bersama,
+serta pembagian peran kapasitor (bulk C1 470--1000 µF pada rel +5 V motor versus
+bypass C2/C3 100 nF di tiap modul analog dan C4 100 nF di driver).
 
 \figuretikz[\linewidth]{hw-schematic}{Skema rangkaian: pembagi tegangan pada jalur \code{ECHO},
 sambungan \code{AOUT} sensor TDS langsung ke ADC1 tanpa pembagi, sambungan probe pH ke ADC1,
-bus I\textsuperscript{2}C untuk DS3231 dan LCD, jalur daya servo dengan kapasitor bulk
-470--1000 µF, serta bypass 100 nF di tiap modul analog.}{fig:hw-schematic}
+bus I\textsuperscript{2}C untuk DS3231 dan LCD, jalur 1-Wire DS18B20 dengan pull-up ke 3V3,
+driver ULN2003A dengan IN1--IN4 dari GPIO dan OUT1--OUT4 ke motor stepper 28BYJ-48,
+jalur daya motor +5 V dengan kapasitor bulk 470--1000 µF (C1), serta bypass 100 nF di
+driver (C4) dan tiap modul analog (C2, C3).}{fig:hw-schematic}
 
 \subsection{Pembagi Tegangan pada ECHO}
 
 HC-SR04 bekerja pada 5 V dan mengeluarkan pulsa \code{ECHO} setinggi 5 V, sedangkan
 GPIO ESP32 tidak toleran terhadap 5 V. Karena itu jalur \code{ECHO} tidak boleh
 disambung langsung ke \PinEcho. Rangkaian yang dipakai adalah pembagi sederhana:
-\code{ECHO} melewati resistor 1 k$\Omega$ menuju titik sambung, dari titik itu
-resistor 2 k$\Omega$ ke ground, dan titik sambung dihubungkan ke GPIO \PinEcho.
+\code{ECHO} melewati resistor R1 1 k$\Omega$ menuju titik sambung, dari titik itu
+resistor R2 2 k$\Omega$ ke ground, dan titik sambung dihubungkan ke GPIO \PinEcho.
 Dengan rasio itu tegangan 5 V turun menjadi sekitar 3.3 V. Gejala khas bila pembagi
 ini terlewat adalah jarak yang selalu tidak valid atau pin yang rusak setelah
 beberapa lama pemakaian.
@@ -101,9 +121,9 @@ melainkan bagian dari rangkaian.
 Modul pH DFRobot Gravity V2 bekerja pada 5 V, tetapi keluarannya sudah dibatasi
 0--3.0 V sehingga dapat masuk langsung ke GPIO \PinPh{} tanpa pembagi. Kedua pin
 ADC yang dipakai berada di ADC1, karena ADC2 tidak dapat dipakai saat WiFi aktif.
-Satu kapasitor bypass 100 nF dipasang melintang VCC dan GND modul, sedekat mungkin
-dengan modulnya: tanpa itu lonjakan arus servo ikut terlihat sebagai derau pada
-pembacaan pH.
+Satu kapasitor bypass 100 nF C2 dipasang melintang VCC dan GND modul, sedekat
+mungkin dengan modulnya: tanpa itu lonjakan arus motor stepper ikut terlihat
+sebagai derau pada pembacaan pH.
 
 \subsection{Sensor TDS Analog}
 
@@ -115,9 +135,9 @@ disambung langsung ke \PinTds{} (ADC1); tidak ada resistor pembagi tegangan dan
 tidak ada skala balik pada pembacaan firmware. Pembagi tegangan lama yang pernah
 terpasang di jalur ini harus dilepas seluruhnya sebelum perakitan.
 
-Modul ini memerlukan kapasitor bypass 100 nF melintang VCC dan GND, sedekat
-mungkin dengan modul, dengan alasan yang sama seperti probe pH: lonjakan arus servo
-tidak boleh masuk ke jalur AOUT.
+Modul ini memerlukan kapasitor bypass 100 nF C3 melintang VCC dan GND, sedekat
+mungkin dengan modul, dengan alasan yang sama seperti probe pH: lonjakan arus
+motor stepper tidak boleh masuk ke jalur AOUT.
 
 \begin{warnbox}
 \code{AOUT} sensor TDS harus masuk langsung ke GPIO \PinTds{}. Jangan memasang
@@ -125,19 +145,44 @@ pembagi tegangan di jalur ini; keluaran maksimum modul \TdsOutputMax{} V sudah
 aman untuk pin ADC, dan pembagi lama harus dilepas seluruhnya.
 \end{warnbox}
 
-\subsection{Daya Servo}
+\subsection{Sensor Suhu DS18B20}
 
-SG90 menarik arus kecil saat diam, tetapi arus stall-nya sekitar 700 mA pada 5 V dan
-lonjakan itu terjadi tepat saat gate mulai membuka atau menutup. Bila servo diberi
-daya dari jalur 5 V papan yang juga memberi daya ESP32 lewat USB, lonjakan tersebut
-menurunkan tegangan suplai sesaat dan papan dapat melakukan brownout reset. Gejalanya
-khas: papan restart setiap kali servo bergerak dan log serial mengulang urutan
-inisialisasi. Mitigasinya adalah suplai 5 V terpisah dengan ground disatukan, serta
-kapasitor elektrolit 470--1000 µF melintang VCC dan GND rel servo. Kapasitor
-elektrolit itu adalah \emph{bulk} pada rel daya, bukan \emph{bypass}: ia menahan
-lonjakan arus servo, sedangkan bypass 100 nF tetap dipasang di VCC--GND tiap modul
-analog (J3 dan J4) dan tidak dapat digantikan oleh kapasitor bulk. Menghubungkan VCC
-servo ke pin 3.3 V bukan mitigasi, melainkan kesalahan yang lebih parah.
+DS18B20 mengukur suhu air yang dipakai untuk kompensasi pH dan TDS. VDD sensor
+disambung ke 3V3, GND ke ground bersama, dan DQ ke GPIO \PinTemp{}; jalur DQ
+memerlukan pull-up R3 dan R4, masing-masing 10 k$\Omega$, dipasang paralel antara
+DQ dan 3V3 (ekuivalen 5 k$\Omega$). DS18B20 tidak boleh diberi VDD
+5 V dan pull-up tidak boleh ke 5 V karena GPIO \PinTemp{} bukan 5 V tolerant.
+Pembacaan berjalan pada 1-Wire secara non-blokir; bila sensor tidak terdeteksi
+atau CRC tidak valid, kompensasi suhu dinonaktifkan dan nilai pH/TDS dipakai tanpa
+koreksi.
+
+\subsection{Daya Motor Stepper}
+
+Motor 28BYJ-48 bekerja pada 5 VDC dan arus kumparannya mengalir melalui driver
+ULN2003A. Urutan full-step selalu mengenergisasi dua kumparan sekaligus dan
+berganti fasa setiap \StepperStepMs{} ms selama gate bergerak; pergantian fasa itu
+menimbulkan lonjakan arus sesaat pada rel 5 V. Bila motor dan driver diberi daya
+dari jalur 5 V papan yang juga memberi daya ESP32 lewat USB, lonjakan tersebut
+menurunkan tegangan suplai sesaat dan papan dapat melakukan brownout reset.
+Gejalanya khas: papan restart setiap kali gate bergerak dan log serial mengulang
+urutan inisialisasi. Mitigasinya adalah suplai 5 V terpisah (disarankan adaptor
+atau rel 5 V eksternal) dengan ground disatukan, kapasitor elektrolit bulk C1
+470--1000 µF melintang +5 V motor dan GND sedekat mungkin dengan driver, serta
+kapasitor keramik bypass C4 100 nF melintang +5 V dan GND driver.
+
+Pembagian peran kapasitor perlu ditegaskan: C1 adalah \emph{bulk} pada rel daya
+motor dan driver, bukan \emph{bypass}; ia menahan lonjakan arus saat fasa kumparan
+berganti. Bypass 100 nF tetap dipasang di VCC--GND tiap modul analog (C2 pada pH
+dan C3 pada TDS) dan di rel driver (C4), dan tidak dapat digantikan oleh kapasitor
+bulk.
+
+Driver ULN2003A (atau ULN2003APG) adalah array Darlington yang menjadi sink empat
+fasa motor. IN1--IN4 menerima logika 3.3 V dari GPIO \PinStepperA{},
+\PinStepperB{}, \PinStepperC{}, dan \PinStepperD{}; level high 3.3 V dapat
+diterima masukan driver. Pin 8 driver disambung ke GND bersama, pin 9 (COM)
+disambung ke +5 V motor, dan OUT1--OUT4 disambung ke empat kabel koil motor;
+kabel merah motor (common) disambung ke +5 V motor. Motor tidak boleh diberi daya
+3.3 V, dan GPIO tidak boleh menyambung langsung ke kumparan tanpa driver.
 
 \subsection{Bus I\textsuperscript{2}C}
 
@@ -167,8 +212,14 @@ perubahan pin cukup dilakukan di satu tempat itu.
 \textbf{Makro} & \textbf{GPIO} & \textbf{Fungsi} & \textbf{Arah} & \textbf{Level} &
 \textbf{Catatan} \\
 \midrule
-\code{PIN_SERVO} & \PinServo & PWM SG90 & keluar & 3.3 V & Pulsa
-\ServoMinUs--\ServoMaxUs{} µs. \\
+\code{PIN_STEPPER_IN1} & \PinStepperA & IN1 driver ULN2003A & keluar & 3.3 V &
+Fasa 1 motor; dibuat LOW saat inisialisasi. \\
+\code{PIN_STEPPER_IN2} & \PinStepperB & IN2 driver ULN2003A & keluar & 3.3 V &
+Fasa 2 motor. \\
+\code{PIN_STEPPER_IN3} & \PinStepperC & IN3 driver ULN2003A & keluar & 3.3 V &
+Fasa 3 motor. \\
+\code{PIN_STEPPER_IN4} & \PinStepperD & IN4 driver ULN2003A & keluar & 3.3 V &
+Fasa 4 motor. \\
 \code{PIN_TRIG} & \PinTrig & Trigger HC-SR04 & keluar & 3.3 V & Diberi nilai rendah
 saat inisialisasi. \\
 \code{PIN_ECHO} & \PinEcho & Echo HC-SR04 & masuk & 5 V dibagi & Wajib melalui
@@ -181,12 +232,14 @@ Open-drain; DS3231 dan LCD. \\
 keluaran modul 0--3.0 V sehingga tanpa pembagi. \\
 \code{PIN_TDS_ADC} & \PinTds & AOUT sensor TDS analog & masuk & 3.3 V &
 ADC1; \code{AOUT} 0--\TdsOutputMax{} V masuk langsung tanpa pembagi. \\
+\code{PIN_WATER_TEMP} & \PinTemp & DQ DS18B20 (1-Wire) & dua arah & 3.3 V &
+Pull-up R3 $\parallel$ R4 = dua 10 k$\Omega$ paralel (5 k$\Omega$) ke 3V3; VDD sensor 3V3. \\
 \bottomrule
 \end{tabular}
 \end{table}
 
-Kedua sensor kualitas air memakai ADC1 pada pin masukan saja (34 dan 35), sehingga
-tidak ada konflik dengan aktuator. Pembacaan dilakukan bergantian setiap
+Kedua sensor kualitas air memakai ADC1 pada pin masukan saja (GPIO \PinPh{} dan
+\PinTds{}), sehingga tidak ada konflik dengan aktuator. Pembacaan dilakukan bergantian setiap
 \PhIntervalMs{} ms untuk pH dan \TdsIntervalMs{} ms untuk TDS; satu sampel
 ditambahkan per tick lalu nilai median lima sampel dipakai, sehingga pergantian
 kanal ADC tidak mengganggu perataan. Tegangan di luar jendela valid masing-masing
@@ -215,41 +268,58 @@ dan log serial. \\
 0, 2, 12, 15 & terlarang & Pin boot strapping; GPIO 2 sekaligus terhubung ke LED
 bawaan papan. \\
 34--39 & masukan saja & Tanpa pull-up internal dan tanpa keluaran; boleh untuk
-ADC, tidak untuk aktuator. GPIO 34 dan 35 dipakai probe pH dan TDS. \\
+ADC, tidak untuk aktuator. GPIO 34 dan 35 dipakai probe pH dan TDS; GPIO 36 dan 39
+tidak dipakai. \\
 20, 24, 28--31 & tidak tersedia & Tidak dibawa keluar pada modul 30 pin. \\
-2, 4, 12, 14, 15, 16, 17, 19, 23, 25, 26, 27, 32, 33, 36, 39 & tidak
+2, 12, 13, 14, 15, 16, 17, 19, 23, 33, 36, 39 & tidak
 dipakai & Sisa pin modul yang bebas untuk penambahan, dengan memperhatikan baris di
-atas. \\
+atas; termasuk GPIO 13 yang tidak dipakai. \\
 \bottomrule
 \end{tabular}
 \end{table}
 
-\section{Timing Servo}
+\section{Timing Motor Stepper}
 
-Gate digerakkan sebagai urutan buka, tutup, jeda, dan ulang, bukan satu gerakan
-panjang. \tabref{tab:03-timing} merangkum parameter waktunya; semuanya diambil dari
-\file{config.h}.
+Gate digerakkan sebagai urutan buka, tahan terbuka, tutup, jeda, dan ulang, bukan
+satu gerakan panjang. Motor 28BYJ-48 berputar dengan urutan full-step empat
+keadaan dua kumparan: IN1--IN4 bernilai 1100, 0110, 0011, lalu 1001 (1 berarti
+kumparan diberi energi). Satu putaran penuh poros keluaran memerlukan
+\StepperStepsPerRev{} langkah (gearbox internal 1:64), sehingga buka penuh
+\StepperOpenDeg\textdegree{} adalah \StepperOpenSteps{} langkah maju dan menutup
+adalah \StepperOpenSteps{} langkah mundur. Satu langkah dimajukan tiap
+\StepperStepMs{} ms oleh \code{hw::stepperTick()} berbasis \code{millis()}, tanpa
+\code{delay()}; setelah target tercapai keempat pin IN1--IN4 dibuat LOW sehingga
+kumparan tidak berenergi. \tabref{tab:03-timing} merangkum parameter waktunya;
+semuanya diambil dari \file{config.h}.
 
 \begin{table}[H]
 \centering
-\caption{Parameter timing gate pakan dan pensinyalan servo.}
+\caption{Parameter timing gate pakan dan penggerak stepper.}
 \label{tab:03-timing}
 \small
-\begin{tabular}{@{}p{4.6cm}p{2.4cm}p{7.5cm}@{}}
+\begin{tabular}{@{}p{4.7cm}p{2.6cm}p{7.2cm}@{}}
 \toprule
 \textbf{Parameter} & \textbf{Nilai} & \textbf{Arti} \\
 \midrule
-\code{PORTION_OPEN_MS} & \PortionOpenMs{} ms & Lama gate terbuka untuk satu porsi. \\
-\code{SERVO_SETTLE_MS} & \SettleMs{} ms & Jeda setelah gate ditutup agar mekanik
-berhenti. \\
+\code{STEPPER_STEPS_PER_REV} & \StepperStepsPerRev{} langkah & Langkah penuh per
+putaran poros keluaran (gearbox 1:64). \\
+\code{STEPPER_OPEN_STEPS} & \StepperOpenSteps{} langkah & Langkah maju dari
+tertutup ke buka penuh \StepperOpenDeg\textdegree. \\
+\code{STEPPER_OPEN_DEG} & \StepperOpenDeg\textdegree & Sudut buka gate terhadap
+posisi tertutup. \\
+\code{STEPPER_STEP_MS} & \StepperStepMs{} ms & Interval antar langkah saat
+\code{stepperTick()} memajukan motor. \\
+\code{STEPPER_SETTLE_MS} & \StepperSettleMs{} ms & Jeda setelah gate ditutup agar
+mekanik berhenti stabil. \\
+\code{PORTION_OPEN_MS} & \PortionOpenMs{} ms & Lama gate tertahan terbuka untuk
+satu porsi. \\
 \code{PORTION_GAP_MS} & \GapMs{} ms & Jeda antar porsi dalam satu perintah. \\
-Siklus per porsi & \PortionCycleMs{} ms & Waktu buka ditambah settle; satuan durasi
-total. \\
-\code{SERVO_MIN_US} & \ServoMinUs{} µs & Lebar pulsa untuk sudut minimum. \\
-\code{SERVO_MAX_US} & \ServoMaxUs{} µs & Lebar pulsa untuk sudut maksimum. \\
-Frekuensi PWM & \ServoFreq{} Hz & Periode 20 ms, sesuai servo analog. \\
-Sudut tertutup & \ServoClosedDeg\textdegree & Posisi gate menutup aliran pakan. \\
-Sudut terbuka & \ServoOpenDeg\textdegree & Posisi gate membuka aliran pakan. \\
+Urutan full-step & 1100, 0110, 0011, 1001 & Pola IN1--IN4 empat fase dua kumparan
+aktif. \\
+Waktu tempuh buka/tutup & \StepperOpenTravelMs{} ms & \StepperOpenSteps{} langkah
+$\times$ \StepperStepMs{} ms per arah. \\
+Siklus per porsi & \PortionCycleMs{} ms & Buka \StepperOpenTravelMs{} + tahan
+\PortionOpenMs{} + tutup \StepperOpenTravelMs{} + settle \StepperSettleMs. \\
 \bottomrule
 \end{tabular}
 \end{table}
@@ -258,10 +328,12 @@ Sudut terbuka & \ServoOpenDeg\textdegree & Posisi gate membuka aliran pakan. \\
 
 Durasi satu perintah pakan adalah $N \times \PortionCycleMs + (N-1) \times \GapMs$
 milidetik untuk $N$ porsi: satu porsi memerlukan \PortionCycleMs{} ms, dua porsi
-menambahkan satu jeda \GapMs{} ms, dan sepuluh porsi menambahkan sembilan jeda.
-Angka itu batas bawah, karena setelah gate terakhir menutup firmware masih mengukur
-ulang jarak, mempublikasikan telemetri, lalu mengirim ack. Karena itu ack selalu
-mencerminkan keadaan hopper sesudah pemberian pakan, bukan sebelum.
+menambahkan satu jeda \GapMs{} ms sehingga totalnya 4848 ms, dan sepuluh porsi
+menambahkan sembilan jeda \GapMs{} ms sehingga totalnya 25040 ms. Keduanya masih
+di bawah batas \CmdTimeoutS{} detik ack. Angka itu batas bawah, karena setelah gate
+terakhir menutup firmware masih mengukur ulang jarak, mempublikasikan telemetri,
+lalu mengirim ack. Karena itu ack selalu mencerminkan keadaan hopper sesudah
+pemberian pakan, bukan sebelum.
 
 \section{Kalibrasi Hopper}
 

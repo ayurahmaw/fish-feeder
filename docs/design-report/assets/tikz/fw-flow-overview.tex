@@ -29,9 +29,10 @@
 \node[setup, text width=6.15cm] (s1) at (3.30, -0.60) {%
   \textbf{\textcolor{accent}{1}}\enspace serial 115200, 300 ms pause\\
   {\scriptsize log reset reason; loop WDT 30\,s (panic reset)}};
-\node[setup, text width=6.15cm] (s2) at (3.30, -2.00) {%
+\node[setup, text width=6.15cm] (s2) at (3.30, -2.08) {%
   \textbf{\textcolor{accent}{2}}\enspace hw::begin + measurePh/Tds\\
-  {\scriptsize I2C probe, servo closed, DS3231/LCD, first pH/TDS}};
+  {\scriptsize I2C probe; stepper initialized closed;\\
+   DS3231/LCD; first pH/TDS}};
 \node[setup, text width=6.15cm] (s3) at (3.30, -3.55) {%
   \textbf{\textcolor{accent}{3}}\enspace proto::begin\\
   {\scriptsize NVS: threshold, fireDate, fireMask, schedules}};
@@ -58,22 +59,25 @@
   \textbf{\textcolor{accent}{3}}\enspace\textbf{\texttt{ntpTick()}}\\[1pt]
   {\scriptsize one command from the queue of 4; wait for the SNTP reply}};
 \node[loop, text width=7.55cm] (l3) at (12.10, -4.55) {%
-  \textbf{\textcolor{accent}{4}}\enspace\textbf{\texttt{feedTick()}}\qquad
-  \textbf{\textcolor{accent}{5}}\enspace\textbf{\texttt{sensorTick()}}\\[1pt]
-  {\scriptsize one gate phase per pass; measure distance every 2000 ms}};
+  \textbf{\textcolor{accent}{4}}\enspace\textbf{\texttt{stepperTick()}}\qquad
+  \textbf{\textcolor{accent}{5}}\enspace\textbf{\texttt{feedTick()}}\\[1pt]
+  {\scriptsize one full step per 2 ms; one of the 6 feed FSM phases per pass\\
+   (IDLE, OPENING, OPEN, CLOSING, SETTLE, GAP)}};
 \node[loop, text width=7.55cm] (l4) at (12.10, -6.15) {%
-  \textbf{\textcolor{accent}{6}}\enspace\textbf{\texttt{phTick()}}\qquad
-  \textbf{\textcolor{accent}{7}}\enspace\textbf{\texttt{tdsTick()}}\\[1pt]
-  {\scriptsize pH every 3000 ms; TDS on GPIO35 (0--2.3\,V, no divider)
-   every 3000 ms; median of five samples}};
+  \textbf{\textcolor{accent}{6}}\enspace\textbf{\texttt{sensorTick()}}\qquad
+  \textbf{\textcolor{accent}{7}}\enspace\textbf{\texttt{phTick()}}\\[1pt]
+  {\scriptsize measure distance every 2000 ms; pH every 3000 ms}};
 \node[loop, text width=7.55cm] (l5) at (12.10, -7.90) {%
-  \textbf{\textcolor{accent}{8}}\enspace\textbf{\texttt{scheduleTick()}}\qquad
-  \textbf{\textcolor{accent}{9}}\enspace\textbf{\texttt{telemetryTick()}}\\[1pt]
-  {\scriptsize local schedules every 1000 ms, at most one per pass;
-   publish telemetry every 15000 ms}};
-\node[loop, text width=7.55cm] (l6) at (12.10, -9.35) {%
-  \textbf{\textcolor{accent}{10}}\enspace\textbf{\texttt{displayTick()}}\\[1pt]
-  {\scriptsize refresh the 16x2 LCD every 500 ms}};
+  \textbf{\textcolor{accent}{8}}\enspace\textbf{\texttt{tdsTick()}}\qquad
+  \textbf{\textcolor{accent}{9}}\enspace\textbf{\texttt{scheduleTick()}}\\[1pt]
+  {\scriptsize TDS on GPIO35 (0--2.3\,V, no divider), every 3000 ms;\\
+   median of five samples; schedules every 1000 ms,\\
+   at most one per pass}};
+\node[loop, text width=7.55cm] (l6) at (12.10, -9.60) {%
+  \textbf{\textcolor{accent}{10}}\enspace\textbf{\texttt{telemetryTick()}}\qquad
+  \textbf{\textcolor{accent}{11}}\enspace\textbf{\texttt{displayTick()}}\\[1pt]
+  {\scriptsize publish telemetry every 15000 ms;\\
+   refresh the 16x2 LCD every 500 ms}};
 
 \draw[flow] (l1) -- (l2);
 \draw[flow] (l2) -- (l3);
@@ -91,7 +95,7 @@
   at ($(l4.east)+(0.55,0)$) {next iteration};
 
 % footnote
-\node[note, anchor=north west] at (8.15, -10.55) {%
+\node[note, anchor=north west] at (8.15, -10.90) {%
   every step runs to completion before the next; each function checks
   \texttt{millis()} and returns at once when its period is not due, so there is no
   \texttt{delay()} and no task of its own};

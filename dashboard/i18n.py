@@ -176,7 +176,7 @@ STRINGS: dict[str, dict[str, str]] = {
     "connection": {"id": "Koneksi", "en": "Connection"},
     "last_seen": {"id": "Terakhir terlihat", "en": "Last seen"},
     "normal_range": {"id": "Rentang normal", "en": "Normal range"},
-    "servo_ready": {"id": "Servo siap", "en": "Servo ready"},
+    "stepper_ready": {"id": "Stepper siap", "en": "Stepper ready"},
     "signal_stable": {"id": "Sinyal stabil", "en": "Signal stable"},
     "latest_telemetry": {"id": "Telemetri terbaru", "en": "Latest telemetry"},
     "seconds_short": {"id": "dtk", "en": "sec"},
@@ -243,6 +243,8 @@ STRINGS: dict[str, dict[str, str]] = {
     "water_sub": {"id": "Nilai sensor terbaru", "en": "Latest sensor readings"},
     "ph": {"id": "pH", "en": "pH"},
     "tds": {"id": "TDS", "en": "TDS"},
+    "water_temp": {"id": "Suhu air", "en": "Water temperature"},
+    "water_temp_source": {"id": "Sensor DS18B20", "en": "DS18B20 sensor"},
     "ph_range": {"id": "Rentang {min}–{max}", "en": "Range {min}–{max}"},
     "tds_max": {"id": "Maksimal {max} ppm", "en": "Max {max} ppm"},
     "ph_normal": {"id": "pH normal", "en": "pH normal"},
@@ -377,8 +379,8 @@ STRINGS: dict[str, dict[str, str]] = {
     },
     "manual_feeding": {"id": "Pakan manual", "en": "Manual feeding"},
     "manual_feeding_sub": {
-        "id": "Buka servo dan berikan pakan sekarang.",
-        "en": "Open the servo and dispense feed now.",
+        "id": "Buka gate dan berikan pakan sekarang.",
+        "en": "Open the gate and dispense feed now.",
     },
     "num_portions": {"id": "Jumlah porsi", "en": "Number of portions"},
     "device_state_sub": {
@@ -417,13 +419,13 @@ STRINGS: dict[str, dict[str, str]] = {
     },
     "save_timezone": {"id": "Simpan zona waktu", "en": "Save time zone"},
     "sync_rtc": {"id": "Sinkronkan RTC", "en": "Sync RTC"},
-    "servo_test": {"id": "Tes servo", "en": "Servo test"},
-    "servo_test_sub": {
-        "id": "Gerakkan gate ke 0° (tutup) atau 90° (buka).",
-        "en": "Move the gate to 0° (closed) or 90° (open).",
+    "stepper_test": {"id": "Tes motor stepper", "en": "Stepper motor test"},
+    "stepper_test_sub": {
+        "id": "Gerakkan gate ke 0° (tutup) atau 45° (buka).",
+        "en": "Move the gate to 0° (closed) or 45° (open).",
     },
-    "servo_close": {"id": "Tutup · 0°", "en": "Close · 0°"},
-    "servo_open": {"id": "Buka · 90°", "en": "Open · 90°"},
+    "stepper_close": {"id": "Tutup · 0°", "en": "Close · 0°"},
+    "stepper_open": {"id": "Buka · 45°", "en": "Open · 45°"},
     "command_activity": {"id": "Aktivitas perintah", "en": "Command activity"},
     "command_activity_sub": {
         "id": "Perintah MQTT terbaru dan status ACK.",
@@ -446,7 +448,7 @@ STRINGS: dict[str, dict[str, str]] = {
     },
     "amount": {"id": "Jumlah", "en": "Amount"},
     "action": {"id": "Aksi", "en": "Action"},
-    "open_servo": {"id": "Buka servo sekarang", "en": "Open servo now"},
+    "open_stepper": {"id": "Buka gate sekarang", "en": "Open the gate now"},
     "confirm_warning": {
         "id": "Pastikan area pemberian pakan aman dan hopper tidak kosong.",
         "en": "Make sure the feeding area is clear and the hopper is not empty.",
@@ -456,9 +458,9 @@ STRINGS: dict[str, dict[str, str]] = {
     "state_requested": {"id": "Permintaan status terkirim · {id}", "en": "State request sent · {id}"},
     "threshold_sent": {"id": "Ambang dikirim · {pct}%", "en": "Threshold sent · {pct}%"},
     "rtc_sent": {"id": "Perintah RTC terkirim · {id}", "en": "RTC command sent · {id}"},
-    "servo_test_sent": {
-        "id": "Perintah servo {deg}° terkirim · {id}",
-        "en": "Servo {deg}° command sent · {id}",
+    "stepper_test_sent": {
+        "id": "Perintah stepper {deg}° terkirim · {id}",
+        "en": "Stepper {deg}° command sent · {id}",
     },
     "all_marked_read": {"id": "Semua notifikasi ditandai dibaca", "en": "All alerts marked as read"},
 }

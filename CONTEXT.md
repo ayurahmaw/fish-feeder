@@ -45,7 +45,7 @@
 
 ## 3. SCOPE & CONSTRAINTS (BATASAN MASALAH)
 - **In-Scope (Termasuk):**
-  - Penambahan mikrokontroler **ESP32** untuk mengendalikan sensor ultrasonik (level pakan) dan motor servo.
+  - Penambahan mikrokontroler **ESP32** untuk mengendalikan sensor ultrasonik (level pakan) dan motor stepper 28BYJ-48 5VDC melalui driver ULN2003A.
   - Penggunaan protokol komunikasi MQTT dan basis data SQLite (keduanya **tertanam di dalam proses aplikasi**).
   - Pembuatan Web Dashboard untuk: monitoring sisa pakan, notifikasi, kontrol jadwal, pakan manual, dan histori.
   - Implementasi pada prototipe wadah akuaponik sebagai objek uji coba teknis.
@@ -95,9 +95,13 @@ flowchart LR
 
 ### 4.2 Hardware Components
 - Mikrokontroler: ESP32
-- Sensor: Sensor Ultrasonik (Pengukur jarak ke permukaan pakan → dikonversi ke level/sisa pakan)
+- Sensor: Sensor Ultrasonik HC-SR04 (TRIG GPIO5, ECHO GPIO18 dengan pembagi tegangan R1 1 kΩ / R2 2 kΩ ke 3,3 V) — pengukur jarak ke permukaan pakan → dikonversi ke level/sisa pakan
 - Sensor kualitas air (monitoring saja): probe pH DFRobot Gravity V2 (GPIO34) dan sensor TDS analog DFRobot Gravity Analog TDS (SEN0244) di GPIO35 (ADC1_CH7) — AOUT 0–2,3 V masuk langsung tanpa pembagi, catu 3,3–5,5 V; spesifikasi acuan modul TDS analog: rentang 0–1000 ppm, akurasi ±10% F.S. pada 25 °C, tanpa sensor suhu
-- Aktuator: Motor Servo (Membuka/menutup katup pakan)
+- Sensor suhu air: DS18B20 di GPIO4 (VDD 3V3, GND, DQ GPIO4, pull-up R3 ∥ R4 = dua 10 kΩ paralel = 5 kΩ ke 3V3); dipakai untuk kompensasi suhu pH dan TDS
+- Aktuator: motor stepper 28BYJ-48 5VDC (4 fase unipolar, 5 kabel: merah ke motor +5V, 4 kabel kumparan ke OUT1–OUT4; gearbox internal 1:64, 2048 langkah penuh/rev) yang membuka/menutup katup pakan. Driver ULN2003A/ULN2003APG (board stepper ULN2003 5V): IN1–IN4 dari ESP32 GPIO25/GPIO26/GPIO27/GPIO32, OUT1–OUT4 ke kumparan motor, pin 8 GND, pin 9 COM ke motor +5V; logika tinggi 3,3 V dapat diterima; tanpa library tambahan (kontrol 4 GPIO langsung)
+- Stepping: full-step 4-state dua kumparan, IN1..IN4 = `1100` → `0110` → `0011` → `1001` (1 = energized); maju 256 langkah membuka 45°, reverse menutup ke 0°; kumparan dilepas (de-energized) di target
+- Pin ESP32: `PIN_TRIG=5`, `PIN_ECHO=18`, `PIN_SDA=21`, `PIN_SCL=22`, `PIN_PH_ADC=34`, `PIN_TDS_ADC=35`, `PIN_WATER_TEMP=4`, `PIN_STEPPER_IN1=25`, `PIN_STEPPER_IN2=26`, `PIN_STEPPER_IN3=27`, `PIN_STEPPER_IN4=32`; GPIO13 bebas/tidak dipakai
+- Catu daya: rel 5 V untuk motor/driver (disarankan catu 5 V eksternal, GND bersama); C1 bulk 470–1000 µF di +5 V/GND motor dekat driver, C4 100 nF di +5 V/GND driver, C2/C3 100 nF di modul pH dan TDS
 
 ### 4.3 Runtime Components (`dashboard/`)
 | Berkas | Peran |
@@ -156,7 +160,7 @@ Web Dashboard dibagi menjadi beberapa tab/halaman utama:
 | Alerts | feed_low · feed_empty · feed_failed · device_offline · ph_low · ph_high · tds_high · tandai dibaca | FR-07/11 |
 | History | Riwayat pakan 1/7/30 hari · level sebelum/sesudah · ringkasan sukses/gagal | FR-08 |
 | Schedules | Lihat/tambah jadwal · aktif–nonaktif · kirim `set_schedule` | FR-05 |
-| Control | `manual_feed` · `get_state` · `set_threshold` · `set_rtc` · `servo_test` · ambang kualitas air (lokal) | FR-03/04/06/11 |
+| Control | `manual_feed` · `get_state` · `set_threshold` · `set_rtc` · `stepper_test` · ambang kualitas air (lokal) | FR-03/04/06/11 |
 
 ---
 
@@ -170,14 +174,14 @@ Semua topik memakai format `<prefix>/<device_id>/<jenis>`. Prefix default di kod
 | Topik | Arah | Isi / Payload |
 |---|---|---|
 | `feeder/<device_id>/status` | device → platform | `online` / `offline` (string, **retained**; LWT saat device mati) |
-| `feeder/<device_id>/telemetry` | device → platform | JSON: `{device, state, distance_cm, feed_level_pct, ph, ph_mv, tds_ppm, tds_mv, ts}` |
+| `feeder/<device_id>/telemetry` | device → platform | JSON: `{device, state, distance_cm, feed_level_pct, ph, ph_mv, tds_ppm, tds_mv, water_temp_c, ts}` |
 | `feeder/<device_id>/state` | device → platform | JSON event yang dipicu device: `scheduled_feed` dan `boot` (lihat §10.6) |
 | `feeder/<device_id>/command` | platform → device | JSON: `{command_id, type, payload, timestamp}` |
 | `feeder/<device_id>/ack` | device → platform | JSON: `{command_id, result, message, ts}` — **wajib** untuk setiap command |
 
-- **Telemetry payload (target):** `{"device": "feeder01", "state": "idle", "distance_cm": 12.5, "feed_level_pct": 87, "ph": 7.02, "ph_mv": 1523, "tds_ppm": 436.3, "tds_mv": 1000, "ts": "2026-10-02T13:38:14Z"}`
+- **Telemetry payload (target):** `{"device": "feeder01", "state": "idle", "distance_cm": 12.5, "feed_level_pct": 87, "ph": 7.02, "ph_mv": 1523, "tds_ppm": 500.0, "tds_mv": 1055, "water_temp_c": 27.81, "ts": "2026-10-02T13:38:14Z"}`
   - Persen sisa pakan dihitung **aplikasi** dari kalibrasi: `pct = (empty_cm − distance_cm) / (empty_cm − full_cm) × 100` (dibatasi 0–100). Aplikasi juga menerima `feed_level_pct` / `level` dari device bila firmware menghitung sendiri.
-  - `ph` (pH terkalibrasi) dan `ph_mv` (tegangan median probe) **opsional**: dihilangkan saat probe tidak valid. `tds_ppm` (TDS hasil polinomial 25 °C yang dipetakan piecewise-linear 3 titik, dibulatkan 1 desimal) dan `tds_mv` (tegangan pin GPIO35 dalam mV, tanpa penskalaan) juga **opsional**: dihilangkan saat tegangan pin di luar 80–2300 mV (batas bawah 80 mV menolak input mengambang/0 mV; aquades 142 mV tetap valid; batas atas 2300 mV = AOUT maksimum 2,3 V). Di luar rentang, riwayat median dikosongkan dan pembacaan invalid (ppm -1). Keempatnya **disimpan** di kolom `telemetry` dan dipakai untuk alert. Tidak ada pengukuran suhu; firmware mengasumsikan 25 °C (tanpa kompensasi suhu).
+  - `ph` (pH terkalibrasi, kompensasi Nernst DS18B20 terhadap 25 °C) dan `ph_mv` (tegangan median probe) **opsional**: dihilangkan saat probe tidak valid. `tds_ppm` (TDS polinomial 25 °C yang dipetakan linier dua titik dan dikompensasi suhu DS18B20 2%/°C terhadap titik kalibrasi 27 °C, dibulatkan 1 desimal) dan `tds_mv` (tegangan pin GPIO35 dalam mV, tanpa penskalaan) juga **opsional**: dihilangkan saat tegangan pin di luar 80–2300 mV (batas bawah 80 mV menolak input mengambang/0 mV; aquades 142 mV tetap valid; batas atas 2300 mV = AOUT maksimum 2,3 V). Di luar rentang, riwayat median dikosongkan dan pembacaan invalid (ppm -1). `water_temp_c` (suhu air DS18B20 di GPIO4, °C, 2 desimal) **opsional**: dihilangkan bila sensor tidak ada/invalid; tanpa suhu valid, pH/TDS memakai hasil kalibrasi mentah (tanpa kompensasi). Kelimanya **disimpan** di kolom `telemetry` dan dipakai untuk alert.
 - **Korelasi:** `command_id` di-echo persis di `ack`; tanpa ack dalam 30 detik → `timeout`.
 - Rincian lengkap kontrak device ada di **§10 Protokol Device**.
 
@@ -187,7 +191,7 @@ Semua topik memakai format `<prefix>/<device_id>/<jenis>`. Prefix default di kod
 - `feeding_logs`: *history* pemberian pakan, porsi, waktu eksekusi.
 - `notifications`: log peringatan (habis, menipis, gagal, offline, pH rendah/tinggi, TDS terlalu tinggi).
 - `schedules`: jam + porsi penjadwalan otomatis (berlaku tiap hari).
-- `telemetry`: *time-series* jarak/persentase sisa pakan + `ph`, `ph_mv`, `tds_ppm`, `tds_mv`.
+- `telemetry`: *time-series* jarak/persentase sisa pakan + `ph`, `ph_mv`, `tds_ppm`, `tds_mv`, `water_temp_c`.
 - **View `v_device_status`**: gabungan device + telemetry terbaru + flag `is_low`/`is_empty`/`is_ph_low`/`is_ph_high`/`is_tds_high`.
 - Skema kolom lengkap ada di **§11 Desain Database**.
 
@@ -199,16 +203,17 @@ Semua topik memakai format `<prefix>/<device_id>/<jenis>`. Prefix default di kod
 1. Inisialisasi WiFi & MQTT Server (Set LWT `offline` ke `feeder/<device_id>/status`, retain).
 2. Publish status `online` (retain), Subscribe ke `feeder/<device_id>/command`. Setelah koneksi MQTT pertama terbentuk, publish event `boot` (non-retained) ke `feeder/<device_id>/state` satu kali per boot.
 3. Masuk ke Non-blocking Loop (menggunakan `millis()`, tanpa `delay()`).
-4. Cek jadwal lokal (`checkLocalSchedule()`) & eksekusi gerakan servo (`advanceServoStep()`).
+4. Cek jadwal lokal (`checkLocalSchedule()`) & proses FSM pakan/motor stepper (`stepperTick()` + `feedTick()`, satu langkah tiap 2 ms via `millis()`).
 5. Jika ada pesan MQTT masuk di topik command, cek `type`:
    - Jika `manual_feed` -> jalankan `startFeed(portions)` secara non-blocking.
+   - Jika `stepper_test` -> arahkan gate ke `angle` (`0` tertutup / `45` terbuka), ACK setelah command diterima (non-blocking; `error_bad_payload`/`error_busy`/`error_stepper`).
    - Jika `set_schedule`, `set_threshold`, `set_rtc` -> simpan konfigurasi.
    - Jika `get_state` -> susun state lengkap (termasuk `reset_reason`).
    - Publish ACK (Acknowledgment) dengan `command_id` dan `result` — **untuk semua tipe, sukses maupun gagal**.
-6. Jika masuk periode pengiriman data sensor -> publish telemetry `{device, state, distance_cm, ph, tds_ppm, tds_mv}`.
+6. Jika masuk periode pengiriman data sensor -> publish telemetry `{device, state, distance_cm, ph, tds_ppm, tds_mv, water_temp_c}`.
 7. Ulangi loop selama terhubung. Jika putus, broker menerbitkan LWT `offline`.
 
-> **Watchdog & reset:** loop task terdaftar di task watchdog ESP-IDF dengan timeout 30 s (`LOOP_WDT_TIMEOUT_MS`), panic reset aktif, dan idle task CPU0 tetap dipantau. Socket timeout 5 s (`MQTT_SOCKET_TIMEOUT_SEC`) dan handshake TLS 10 s (`MQTT_TLS_HANDSHAKE_TIMEOUT_SEC`) menjaga panggilan jaringan sinkron tetap di bawah watchdog. Alasan reset dibaca saat boot, dicatat ke log, lalu dikirim sebagai event `boot` (§10.6) dan disertakan sebagai `reset_reason` di snapshot `get_state`. Reset watchdog menutup gate saat boot, tetapi pemberian pakan yang sedang berjalan hilang; penanda jadwal yang sudah dijalankan dapat sudah tersimpan di NVS sehingga jadwal itu tidak diulang pada hari yang sama.
+> **Watchdog & reset:** loop task terdaftar di task watchdog ESP-IDF dengan timeout 30 s (`LOOP_WDT_TIMEOUT_MS`), panic reset aktif, dan idle task CPU0 tetap dipantau. Socket timeout 5 s (`MQTT_SOCKET_TIMEOUT_SEC`) dan handshake TLS 10 s (`MQTT_TLS_HANDSHAKE_TIMEOUT_SEC`) menjaga panggilan jaringan sinkron tetap di bawah watchdog. Alasan reset dibaca saat boot, dicatat ke log, lalu dikirim sebagai event `boot` (§10.6) dan disertakan sebagai `reset_reason` di snapshot `get_state`. Reset watchdog menginisialisasi posisi motor stepper ke 0 saat boot (tanpa deteksi elektris), tetapi pemberian pakan yang sedang berjalan hilang; penanda jadwal yang sudah dijalankan dapat sudah tersimpan di NVS sehingga jadwal itu tidak diulang pada hari yang sama.
 
 ### 7.2 Website Flowchart (Streamlit)
 1. Muat Antarmuka (Sidebar: pilih device, status broker/worker/DB, tombol "Muat ulang data").
@@ -338,8 +343,8 @@ Aplikasi juga menerima alias `tds` / `ppm` untuk `tds_ppm` (batas 0–1000) dan 
 
 | `type` | `payload` | Aksi device |
 |---|---|---|
-| `manual_feed` | `{ "portions": 2 }` | Jalankan servo × porsi, lalu ACK |
-| `servo_test` | `{ "angle": 90 }` | Posisikan gate ke `angle` (`0` atau `90` saja), lalu ACK — khusus uji wiring/kinerja servo, tidak butuh level pakan |
+| `manual_feed` | `{ "portions": 2 }` | Jalankan stepper × porsi, lalu ACK |
+| `stepper_test` | `{ "angle": 0 }` atau `{ "angle": 45 }` | Arahkan gate ke `angle` (`0` = tertutup, `45` = terbuka; nilai lain → `error_bad_payload`), lalu ACK `stepper 0 deg` / `stepper 45 deg`; gerakan non-blocking, ACK dikirim setelah command diterima; `error_busy` bila sedang sibuk, `error_stepper` bila motor belum siap — khusus uji wiring/kinerja motor stepper, tidak butuh level pakan |
 | `set_schedule` | `{ "schedules": [ { "id": 1, "feed_time": "07:00:00", "portions": 2 } ] }` | Simpan ke NVS/RTC, ACK |
 | `set_threshold` | `{ "threshold_pct": 25 }` | Simpan, ACK |
 | `set_rtc` | `{ "datetime": "2026-09-23T13:00:00" }` | Set RTC internal, ACK |
@@ -357,7 +362,8 @@ Aplikasi juga menerima alias `tds` / `ppm` untuk `tds_ppm` (batas 0–1000) dan 
 
 Aturan:
 - **`command_id` di-echo sama persis** — ini kunci korelasi di database.
-- `result`: `"ok"` = sukses; nilai lain (`"error_low_level"`, `"error_servo"`, dst) = gagal → aplikasi mencatat `failed` + membuat notifikasi `feed_failed`.
+- `result`: `"ok"` = sukses; nilai lain (`"error_low_level"`, `"error_stepper"`, `"error_busy"`, `"error_bad_payload"`, dst) = gagal → aplikasi mencatat `failed` + membuat notifikasi `feed_failed`.
+- Khusus `stepper_test`: sukses → `message` = `stepper 0 deg` atau `stepper 45 deg`; `angle` selain 0/45 → `error_bad_payload`; device sibuk → `error_busy`; motor stepper belum siap → `error_stepper`. Gerakan non-blocking, ACK dikirim setelah command diterima.
 - **Tanpa ack dalam 30 detik** → aplikasi menandai command `timeout` dan feeding_log `failed` (sudah otomatis).
 - Ack dikirim meskipun perintah gagal dieksekusi (result error), bukan diam.
 
@@ -369,8 +375,11 @@ Aturan:
 - [ ] Publish telemetry periodik dengan `distance_cm`
 - [ ] Publish `ph`/`ph_mv` dari probe pH (opsional, dihilangkan saat probe invalid)
 - [ ] Publish `tds_ppm`/`tds_mv` dari sensor TDS analog (SEN0244) di GPIO35 — AOUT 0–2,3 V langsung tanpa pembagi (opsional, dihilangkan saat pin invalid di luar 80–2300 mV; riwayat median dikosongkan dan ppm -1)
+- [ ] Publish `water_temp_c` dari DS18B20 di GPIO4 (pull-up R3 ∥ R4 = 10 kΩ ∥ 10 kΩ = 5 kΩ ke 3V3; opsional, dihilangkan bila sensor tidak ada/invalid)
+- [ ] Motor stepper 28BYJ-48 + driver ULN2003A: IN1–IN4 = GPIO25/26/27/32, pin 8 GND, pin 9 COM ke motor +5V, rel 5 V motor eksternal + GND bersama, bulk C1 470–1000 µF dekat driver, C4 100 nF di driver
+- [ ] `hw::stepperReady()` false → ACK `error_stepper`; `stepperTick()` menggerakkan satu langkah tiap 2 ms via `millis()` tanpa `delay()`; kumparan di-de-energize di target
 - [ ] **Echo `command_id`** di setiap ack, kirim untuk sukses MAUPUN gagal
-- [ ] State `feeding` saat motor jalan
+- [ ] State `feeding` saat motor stepper berjalan
 - [ ] Reconnect otomatis + publish birth ulang saat sambungan kembali
 - [ ] Publish event `scheduled_feed` setelah mengeksekusi jadwal lokal (lihat §10.6)
 - [ ] Catat alasan reset saat boot, sertakan `reset_reason` di snapshot `get_state`, dan publish event `boot` satu kali per boot setelah koneksi MQTT terbentuk (non-retained, lihat §10.6)
@@ -497,7 +506,7 @@ Index: `(device_id, is_active, feed_time)`.
 | `id` | INTEGER PK AI | |
 | `command_id` | TEXT UNIQUE | ID dari payload JSON (korelasi dengan `ack`) |
 | `device_id` | FK → devices | |
-| `type` | TEXT + CHECK | `manual_feed`, `set_schedule`, `set_threshold`, `set_rtc`, `get_state` |
+| `type` | TEXT + CHECK | `manual_feed`, `stepper_test`, `set_schedule`, `set_threshold`, `set_rtc`, `get_state` |
 | `payload` | TEXT + `json_valid` | Payload perintah apa adanya |
 | `status` | TEXT + CHECK | `pending` → `sent` → `success` / `failed` / `timeout` |
 | `result_message` | TEXT NULL | Pesan `message` dari ack |
@@ -541,7 +550,7 @@ Index: `(device_id, is_read, created_at)`.
 ### 11.3 View `v_device_status`
 Gabungan device + telemetry terbaru (window function `ROW_NUMBER`) + flag status:
 - `feed_level_pct` — **persentase sisa pakan** (FR-01)
-- `ph`, `ph_mv`, `tds_ppm`, `tds_mv` — nilai kualitas air terbaru (FR-09/10)
+- `ph`, `ph_mv`, `tds_ppm`, `tds_mv`, `water_temp_c` — nilai kualitas air terbaru (FR-09/10)
 - `ph_min`, `ph_max`, `tds_max_ppm` — ambang dari `devices`
 - `is_empty` — 1 jika persen ≤ 0 (pakan habis)
 - `is_low` — 1 jika 0 < persen ≤ `low_feed_threshold_pct` (pakan menipis)
@@ -623,18 +632,20 @@ flowchart TD
   BOOTE --> LOOP
 
   LOOP --> ML["client.loop()<br/>proses RX/TX + jaga keepalive 60 s"]
-  ML --> STEP["advanceServoStep() + checkLocalSchedule()<br/>(state machine, pakai millis())"]
+  ML --> STEP["stepperTick() + feedTick() + checkLocalSchedule()<br/>(FSM pakan IDLE/OPENING/OPEN/CLOSING/SETTLE/GAP, pakai millis())"]
   STEP --> RECV{"ada pesan masuk?<br/>(callback, 1 thread)"}
 
   RECV -- "ya" --> TOPIC{"topic == feeder/&lt;dev&gt;/command?"}
   TOPIC -- "tidak" --> IGN["abaikan (mis. status retained)"]
   TOPIC -- "ya" --> TYPE{"type"}
   TYPE -- "manual_feed" --> FEED["startFeed(portions)<br/>state='feeding' (non-blocking)"]
+  TYPE -- "stepper_test" --> STEST["gate 0°/45°<br/>ACK setelah diterima (non-blocking)"]
   TYPE -- "set_schedule" --> NVS["simpan jadwal ke NVS/RTC"]
   TYPE -- "set_threshold" --> THR["simpan threshold"]
   TYPE -- "set_rtc" --> RTC["set RTC internal"]
   TYPE -- "get_state" --> GS["susun state lengkap (termasuk reset_reason)"]
   FEED --> ACK
+  STEST --> ACK
   NVS --> ACK
   THR --> ACK
   RTC --> ACK
@@ -653,9 +664,9 @@ flowchart TD
   LOOP -.->|"reset / kabel putus"| LWT["Broker menerbitkan LWT → status 'offline' (retain)"]
 ```
 
-> **Dirancang single-threaded (Arduino IDE, `void loop()`).** ESP32 memang dual-core + FreeRTOS dan core Arduino sudah menjalankan task latar (WiFi/lwIP/TCP), tetapi sketch-nya cukup satu **super-loop**: tidak ada `xTaskCreate`, tidak ada thread buatan sendiri. Syarat: jangan `delay()` di jalur utama; pakai MQTT client sinkron (`PubSubClient`/`arduino-mqtt`); panggil `client.loop()` sesering mungkin; gerak servo sebagai state machine (satu langkah per `loop()`).
+> **Dirancang single-threaded (Arduino IDE, `void loop()`).** ESP32 memang dual-core + FreeRTOS dan core Arduino sudah menjalankan task latar (WiFi/lwIP/TCP), tetapi sketch-nya cukup satu **super-loop**: tidak ada `xTaskCreate`, tidak ada thread buatan sendiri. Syarat: jangan `delay()` di jalur utama; pakai MQTT client sinkron (`PubSubClient`/`arduino-mqtt`); panggil `client.loop()` sesering mungkin; gerak motor stepper sebagai state machine (satu langkah tiap 2 ms via `stepperTick()`, FSM pakan non-blocking di `feedTick()`).
 >
-> **Watchdog:** loop task didaftarkan ke task watchdog ESP-IDF (timeout 30 s, panic reset aktif, idle task CPU0 tetap dipantau), sehingga hang memicu reset. Panggilan jaringan sinkron dibatasi socket timeout 5 s dan TLS handshake 10 s agar tetap di bawah watchdog. Reset menutup gate saat boot, tetapi pemberian pakan yang sedang berjalan hilang dan penanda jadwal yang sudah dijalankan dapat sudah tersimpan di NVS; alasan reset dilaporkan lewat event `boot` (§10.6).
+> **Watchdog:** loop task didaftarkan ke task watchdog ESP-IDF (timeout 30 s, panic reset aktif, idle task CPU0 tetap dipantau), sehingga hang memicu reset. Panggilan jaringan sinkron dibatasi socket timeout 5 s dan TLS handshake 10 s agar tetap di bawah watchdog. Reset menginisialisasi posisi motor stepper ke 0 saat boot (tanpa deteksi elektris), tetapi pemberian pakan yang sedang berjalan hilang dan penanda jadwal yang sudah dijalankan dapat sudah tersimpan di NVS; alasan reset dilaporkan lewat event `boot` (§10.6).
 >
 > **Selisih `sim.js` vs target firmware:** `sim.js` hanya menangani `manual_feed` (ACK `ok`, level −2 per porsi) dan `ping`. `set_schedule` / `set_threshold` / `set_rtc` / `get_state` **tidak di-ACK** oleh `sim.js` → akan `timeout` di platform. Firmware ESP32 wajib meng-ACK semua tipe (lihat §10.5).
 
@@ -674,7 +685,9 @@ const unsigned long TELEMETRY_MS = 15000;      // 10-30 s
 WiFiClient net;
 PubSubClient mqtt(net);
 unsigned long tTelemetry = 0;
-bool servoBusy = false;                        // state='feeding' saat true
+enum FeedPhase : uint8_t { FEED_IDLE, FEED_OPENING, FEED_OPEN, FEED_CLOSING, FEED_SETTLE, FEED_GAP };
+FeedPhase phase = FEED_IDLE;
+bool stepperBusy = false;                      // state='feeding' saat true
 
 void connectMqtt() {
   mqtt.setServer(BROKER_IP, 1883);
@@ -691,7 +704,7 @@ void onMessage(char* topic, byte* payload, unsigned int len) {
   if (strcmp(topic, TOPIC_CMD) != 0) return;   // abaikan pesan non-command
   // parse JSON -> command_id, type, payload
   const char* result = "ok";
-  if      (strcmp(type, "manual_feed")   == 0) startFeed(portions);   // set servoBusy, bukan delay()
+  if      (strcmp(type, "manual_feed")   == 0) startFeed(portions);   // set stepperBusy, bukan delay()
   else if (strcmp(type, "set_schedule")  == 0) saveSchedules(payload);
   else if (strcmp(type, "set_threshold") == 0) saveThreshold(payload);
   else if (strcmp(type, "set_rtc")       == 0) setRtc(payload);
@@ -706,7 +719,8 @@ void onMessage(char* topic, byte* payload, unsigned int len) {
 void loop() {
   if (!mqtt.connected()) connectMqtt();   // reconnect + publish birth lagi
   mqtt.loop();                            // RX/TX + keepalive
-  advanceServoStep();                     // non-blocking
+  stepperTick();                          // satu langkah tiap 2 ms via millis()
+  feedTick();                             // FSM pakan IDLE/OPENING/OPEN/CLOSING/SETTLE/GAP
   checkLocalSchedule();                   // non-blocking (millis())
   if (millis() - tTelemetry >= TELEMETRY_MS) {
     tTelemetry = millis();
@@ -714,6 +728,42 @@ void loop() {
   }
 }
 ```
+
+**State machine pemberian pakan (stepper):**
+
+```mermaid
+stateDiagram-v2
+  [*] --> FEED_IDLE
+  FEED_IDLE --> FEED_OPENING: feedStart() memanggil stepperOpen()
+  FEED_OPENING --> FEED_OPEN: stepperAtTarget()
+  FEED_OPEN --> FEED_CLOSING: PORTION_OPEN_MS 1000 ms, memanggil stepperClose()
+  FEED_CLOSING --> FEED_SETTLE: stepperAtTarget()
+  FEED_SETTLE --> FEED_GAP: STEPPER_SETTLE_MS 300 ms dan jobRemaining masih tersisa setelah decrement
+  FEED_SETTLE --> FEED_IDLE: jobRemaining habis, finishFeed() mengukur jarak dan publish
+  FEED_GAP --> FEED_OPENING: PORTION_GAP_MS 200 ms, memanggil stepperOpen()
+```
+
+**Timing & konstanta stepper (target firmware):**
+
+| Parameter | Nilai |
+|---|---|
+| Motor | 28BYJ-48 5VDC, gearbox 1:64, 2048 langkah penuh/rev (`STEPPER_STEPS_PER_REV`) |
+| Buka penuh | 256 langkah = 45° (`STEPPER_OPEN_STEPS`, `STEPPER_OPEN_DEG`) |
+| Langkah | 2 ms per langkah (`STEPPER_STEP_MS`), satu langkah per `hw::stepperTick()` via `millis()` tanpa `delay()` |
+| Urutan full-step | Dua kumparan aktif, IN1..IN4 = `1100` → `0110` → `0011` → `1001` (1 = energized); maju 256 langkah membuka 45°, reverse menutup ke 0°; kumparan de-energized di target |
+| Open travel | 256 × 2 ms = **512 ms** |
+| Close travel | **512 ms** |
+| Dwell open | **1000 ms** (`PORTION_OPEN_MS`) |
+| Settle | **300 ms** (`STEPPER_SETTLE_MS`) |
+| Gap | **200 ms** (`PORTION_GAP_MS`) |
+| Siklus 1 porsi | 512 + 1000 + 512 + 300 = **2324 ms** |
+| 2 porsi | 2324 + (200 + 512 + 1000 + 512 + 300) = **4848 ms** |
+| 10 porsi | 2324 + 9 × 2524 = **25040 ms** (di bawah timeout ACK 30 s) |
+
+- `FEED_SETTLE → FEED_GAP` bila `jobRemaining > 0` setelah decrement dan `STEPPER_SETTLE_MS` (300 ms) telah lewat; jika `jobRemaining` habis → `finishFeed()` (ukur jarak, publish) → `FEED_IDLE`.
+- `setup()`/`begin()` menginisialisasi GPIO25/26/27/32 sebagai output LOW, `ready=true`, posisi 0, dan menulis serial `[stepper] siap (IN1=GPIO25 IN2=GPIO26 IN3=GPIO27 IN4=GPIO32)`; tanpa deteksi elektris; LCD `errorName` = `Stepper`.
+- API `hw`: `bool stepperReady()`, `void stepperOpen()`, `void stepperClose()`, `void stepperMoveTo(int targetSteps)`, `bool stepperAtTarget()`, `void stepperTick()`; FSM pakan: `FEED_IDLE`, `FEED_OPENING`, `FEED_OPEN`, `FEED_CLOSING`, `FEED_SETTLE`, `FEED_GAP`.
+- `finishFeed()` mengukur jarak dan mempublikasikan hasil seperti sebelumnya.
 
 ### 12.4 Broker MQTT (`broker.py` — amqtt tertanam, atau mosquitto eksternal)
 ```mermaid
@@ -911,7 +961,7 @@ sequenceDiagram
     P->>DB: INSERT commands (sent) + feeding_logs (pending)
     P->>B: PUBLISH command {command_id, manual_feed, {portions:2}}
     B-->>D: command
-    D->>D: buka servo 2 porsi
+    D->>D: buka gate/motor stepper (2 porsi)
     D->>B: PUBLISH telemetry {state:"feeding"} (opsional)
     D->>B: PUBLISH ack {command_id sama, result:"ok"}
     B-->>P: ack
@@ -928,7 +978,7 @@ sequenceDiagram
     participant D as ESP32
 
     alt ack result != ok
-        D->>B: ack {result:"error_servo"}
+        D->>B: ack {result:"error_stepper"}
         P->>DB: commands -> failed + notifikasi feed_failed (critical)
     else tidak ada ack 30 detik
         P->>DB: commands -> timeout, feeding_logs -> failed
@@ -1062,7 +1112,7 @@ sequenceDiagram
     W->>DB: BEGIN IMMEDIATE: INSERT commands(sent) + feeding_logs(pending)
     W->>B: PUBLISH manual_feed {command_id, portions}
     B-->>D: command
-    D->>D: servo × portions
+    D->>D: stepper × portions
     D->>B: ACK {command_id sama, result:'ok'}
     B-->>W: ack
     W->>DB: commands=success, feeding_logs=success + feed_level_after
@@ -1076,7 +1126,7 @@ sequenceDiagram
     participant DB as SQLite
     participant B as Broker
     participant D as Device
-    D->>B: ACK {command_id, result:'error_servo'}
+    D->>B: ACK {command_id, result:'error_stepper'}
     B-->>W: ack
     W->>DB: commands=failed, feeding_logs=failed
     W->>DB: INSERT notifications (feed_failed, critical)
@@ -1311,7 +1361,7 @@ sequenceDiagram
 | Ketergantungan instalasi eksternal (brew/mosquitto) pernah terblokir | Broker tertanam (amqtt) menghilangkan ketergantungan pada service eksternal. |
 | Kehilangan data saat reset | Data uji dapat dibuat ulang dari seed `database/schema.sql`. |
 | Akurasi TDS ±10% F.S. dan tanpa kompensasi suhu (firmware asumsi 25 °C) | Kalibrasi piecewise-linear 3 titik `TDS_CAL_*` di `config.h` (titik B dikalibrasi ulang 16:40 30-12-2026; titik C 17:06 30-12-2026 pada larutan 500 ppm yang masih valid, TDS meter 486 ppm); aquades 0 ppm; validasi pasca-flash 16:42 10 bacaan rata-rata 352,22 ppm terhadap 353 ppm, SD 1,20, galat rerata bertanda -0,78 ppm (-0,221%), MAE 0,312%, galat maksimum 0,822% (lulus 5%); validasi pasca-flash 17:09 10 bacaan rata-rata 483,91 ppm terhadap 486 ppm, SD 1,53, galat rerata bertanda -2,09 ppm (-0,430%), MAE 0,430%, galat maksimum 0,905% (lulus 5%); window 500 ppm 15:54/16:22 dan data statis 359 ppm 14:49/15:10 dengan kalibrasi lama historis/pre-rekalibrasi; titik B lama 351,14 ppm dan C lama 480,444 ppm historis/pre-rekalibrasi; konflik 14:06 500 ppm (971,33 mV/480,60 ppm) terprediksi 416,09 ppm (-13,42%) dan belum terselesaikan; validasi 0/100/250/500 ppm belum lengkap; suhu tidak tercatat dan tanpa kompensasi; tren tetap terpakai untuk demo. Audit konsistensi 30-12-2026: konstanta kalibrasi aktif tidak diubah; bacaan live 359 ppm 1013 mV → 445,7 ppm terhadap acuan 353 ppm tidak dapat diperbaiki dengan kalibrasi statis; verifikasi suhu/probe/referensi tertunda dan sensor belum dinyatakan konsisten/tervalidasi. |
-| Lonjakan arus servo mengganggu ADC | Model servo state machine + bypass 100 nF di modul; pembacaan pH/TDS memakai median 5 sampel. |
+| Lonjakan arus motor stepper mengganggu ADC | Rel 5 V motor terpisah (catu 5 V eksternal, GND bersama) + kapasitor bulk C1 470–1000 µF dekat driver, C4 100 nF di driver, C2/C3 100 nF di modul pH/TDS; motor stepper dikendalikan state machine non-blocking; pembacaan pH/TDS memakai median 5 sampel. |
 | DB lama tanpa kolom air | `db.init_db()` menambah kolom, membangun ulang `notifications`, dan membuat ulang view secara idempoten (kolom dan tipe lama dibersihkan). |
 
 ## 19. OPERASIONAL (STARTUP, VERIFIKASI, CHEATSHEET)
@@ -1354,6 +1404,7 @@ pipenv run python cli.py manual_feed feeder01 '{"portions":2}'
 ```bash
 pipenv run python cli.py get_state feeder01
 pipenv run python cli.py set_threshold feeder01 '{"threshold_pct":25}'
+pipenv run python cli.py stepper_test feeder01 '{"angle":45}'   # 0 = tertutup, 45 = terbuka
 ```
 
 ### 19.5 Inspeksi DB langsung (tanpa server)
@@ -1448,7 +1499,9 @@ Catatan:
 | **sensor TDS analog (SEN0244)** | Modul DFRobot Gravity Analog TDS Sensor SEN0244: 3,3–5,5 V, AOUT 0–2,3 V (0–1000 ppm, ±10% F.S. pada 25 °C, tanpa sensor suhu) yang masuk langsung ke GPIO35 (ADC1_CH7) tanpa pembagi tegangan; tegangan valid 80–2300 mV. |
 | **TDS_CAL_*** | Titik kalibrasi TDS di `config.h` (`RAW_A/B/C` → `PPM_A/B/C`): 58,486→0 (aquades, 142,00 mV); 323,667507→353,0 (larutan nominal 359 ppm, 880,07 mV, kalibrasi ulang 16:40 dengan TDS meter 353 ppm); 393,600837→486,0 (larutan nominal 500 ppm, 1069,07 mV, kalibrasi ulang 17:06 dengan TDS meter 486 ppm); 30-12-2026, piecewise-linear. Titik B lama 338,004→351,14 (919,83 mV) dan titik C lama 377,474597→480,444 (1026,67 mV) historis/pre-rekalibrasi. Titik historis 14:06 (971,33 mV/480,6 ppm) digantikan; dengan B/C baru terprediksi 416,09 ppm (-13,42%), konflik belum terselesaikan. Audit konsistensi 30-12-2026: konstanta kalibrasi aktif tidak diubah; live 359 ppm 1013 mV → 445,7 ppm vs acuan 353 ppm tidak dapat diperbaiki dengan kalibrasi statis; verifikasi suhu/probe/referensi tertunda. |
 | **State** | Snapshot kondisi lengkap device (jadwal, RTC, level pakan) dari topik `state`. |
-| **Portion** | Satuan porsi pakan yang diberikan servo. |
+| **Motor stepper 28BYJ-48** | Motor stepper 5VDC 4 fase unipolar (5 kabel: merah common ke motor +5V, 4 kumparan ke OUT1–OUT4), gearbox internal 1:64, 2048 langkah penuh/rev; 256 langkah = 45° buka. |
+| **ULN2003A/ULN2003APG** | Driver Darlington array (board stepper ULN2003 5V): IN1–IN4 dari ESP32 GPIO25/26/27/32, OUT1–OUT4 ke kumparan motor, pin 8 GND, pin 9 COM ke motor +5V; logika 3,3 V diterima. |
+| **Portion** | Satuan porsi pakan yang diberikan stepper. |
 | **Hopper** | Wadah/penampung pakan yang diukur levelnya oleh sensor ultrasonik. |
 | **Kalibrasi full/empty** | Jarak sensor saat hopper penuh dan kosong, untuk konversi jarak ke persen. |
 | **WAL** | *Write-Ahead Logging* — mode SQLite yang mengizinkan baca & tulis bersamaan. |

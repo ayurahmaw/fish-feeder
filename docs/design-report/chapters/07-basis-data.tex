@@ -105,7 +105,8 @@ perubahan. \\
 commands & id & INTEGER & primary key & Kunci utama. \\
  & \code{command_id} & TEXT & not null, unik & Pengenal dari payload. \\
  & \code{device_id} & INTEGER & kunci asing, cascade & Menunjuk ke \code{devices}. \\
- & type & TEXT & not null, enam nilai & Enam tipe pada \chapref{ch:06-protokol-mqtt}. \\
+ & type & TEXT & not null, enam nilai & Enam tipe pada \chapref{ch:06-protokol-mqtt},
+termasuk \code{stepper_test}. \\
  & payload & TEXT & harus JSON valid & Payload apa adanya. \\
  & status & TEXT & bawaan pending & \code{sent}, \code{success}, \code{failed},
 \code{timeout}. \\
@@ -253,7 +254,8 @@ dijalankan setiap kali proses dinyalakan dan semuanya idempoten: kolom
 \code{timezone} ditambahkan bila belum ada; baris perangkat yang masih memakai
 kalibrasi lama diselaraskan ke \HopperFull{} dan \HopperEmpty{} dengan hanya
 menyentuh baris yang masih persis bernilai bawaan lama; tabel \code{commands}
-dibangun ulang bila batasan tipenya belum mengenal perintah uji servo; dan kolom
+dibangun ulang bila batasan tipenya belum mengenal perintah uji motor stepper
+(\code{stepper_test}); dan kolom
 kualitas air diselaraskan bila basis data berasal dari versi lama. Langkah terakhir
 menambahkan \code{devices.ph_min}, \code{devices.ph_max},
 \code{devices.tds_max_ppm}, serta empat kolom \code{ph}, \code{ph_mv},

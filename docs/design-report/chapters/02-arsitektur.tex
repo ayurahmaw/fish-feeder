@@ -5,8 +5,9 @@
 
 Sistem dibangun sebagai dua proses yang longgar terikat. Proses pertama adalah
 \textbf{node perangkat}: satu sketch Arduino di \BoardName{} yang hanya mengenal
-WiFi, broker MQTT, sensor ultrasonik, servo, modul RTC, LCD, probe pH, dan sensor
-TDS analog (SEN0244). Proses kedua adalah
+WiFi, broker MQTT, sensor ultrasonik, motor stepper 28BYJ-48 dengan driver
+ULN2003A, sensor suhu DS18B20, modul RTC, LCD, probe pH, dan sensor TDS analog
+(SEN0244). Proses kedua adalah
 \textbf{platform}: satu proses Python yang di dalamnya broker MQTT, worker ingesti,
 sweeper, basis data SQLite, dan dashboard Streamlit hidup bersama. Keduanya tidak
 pernah memanggil satu sama lain; satu-satunya jalur komunikasi adalah pesan MQTT

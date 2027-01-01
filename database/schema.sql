@@ -51,8 +51,9 @@ CREATE TABLE IF NOT EXISTS telemetry (
   state          TEXT,   -- idle / feeding / error
   ph             REAL,   -- pH terkalibrasi dari probe (NULL bila invalid)
   ph_mv          REAL,   -- tegangan median probe pH (mV)
-  tds_ppm        REAL,   -- TDS terkalibrasi (ppm, tanpa kompensasi suhu)
+  tds_ppm        REAL,   -- TDS terkalibrasi (ppm, kompensasi suhu DS18B20)
   tds_mv         REAL,   -- tegangan AOUT sensor TDS di GPIO35 (mV, tanpa pembagi)
+  water_temp_c   REAL,   -- suhu air DS18B20 (C); NULL bila sensor invalid
   recorded_at    TEXT    NOT NULL DEFAULT (strftime('%Y-%m-%d %H:%M:%f', 'now'))
 );
 
@@ -85,7 +86,7 @@ CREATE TABLE IF NOT EXISTS commands (
   command_id     TEXT    NOT NULL UNIQUE,  -- ID dari payload JSON, korelasi dengan ack
   device_id      INTEGER NOT NULL REFERENCES devices (id) ON DELETE CASCADE,
   type           TEXT    NOT NULL
-                 CHECK (type IN ('manual_feed', 'set_schedule', 'set_threshold', 'set_rtc', 'get_state', 'servo_test')),
+                 CHECK (type IN ('manual_feed', 'set_schedule', 'set_threshold', 'set_rtc', 'get_state', 'stepper_test')),
   payload        TEXT    NOT NULL CHECK (json_valid(payload)),
   status         TEXT    NOT NULL DEFAULT 'pending'
                  CHECK (status IN ('pending', 'sent', 'success', 'failed', 'timeout')),
@@ -161,6 +162,7 @@ WITH latest AS (
          t.ph_mv,
          t.tds_ppm,
          t.tds_mv,
+         t.water_temp_c,
          t.recorded_at,
          ROW_NUMBER() OVER (
            PARTITION BY t.device_id ORDER BY t.recorded_at DESC, t.id DESC
@@ -187,6 +189,7 @@ SELECT
   l.ph_mv,
   l.tds_ppm,
   l.tds_mv,
+  l.water_temp_c,
   l.recorded_at              AS measured_at,
   CASE
     WHEN l.feed_level_pct IS NULL THEN NULL

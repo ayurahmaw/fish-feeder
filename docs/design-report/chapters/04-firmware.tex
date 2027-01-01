@@ -16,8 +16,14 @@ pandang program hanya ada satu alur eksekusi.
 \code{setup()} berjalan berurutan dan mencetak hasilnya ke serial pada
 \SerialBaud{} baud: serial dibuka lalu diberi jeda singkat; perangkat keras
 diinisialisasi (pindai bus I\textsuperscript{2}C, siapkan \code{TRIG} dan
-\code{ECHO}, pasang servo pada posisi tertutup, deteksi DS3231, deteksi LCD pada
-\AddrLcd{} lalu \AddrLcdAlt); konfigurasi dimuat dari NVS; jaringan disiapkan
+\code{ECHO}, inisialisasi keempat pin IN1--IN4 driver stepper sebagai keluaran
+LOW pada posisi 0 langkah (tertutup), menandai stepper siap tanpa deteksi
+elektrik, lalu mencetak
+\code{[stepper] siap} beserta nomor GPIO masing-masing (IN1=GPIO\PinStepperA{},
+IN2=GPIO\PinStepperB{}, IN3=GPIO\PinStepperC{}, IN4=GPIO\PinStepperD{}),
+deteksi DS18B20 pada GPIO \PinTemp{}, deteksi DS3231, deteksi LCD pada \AddrLcd{}
+lalu \AddrLcdAlt);
+konfigurasi dimuat dari NVS; jaringan disiapkan
 dengan mode station, identitas dari MAC, nama host, pemindaian jaringan, alamat
 broker, buffer \MqttBuffer{} byte, keepalive \KeepAliveS{} detik, socket timeout
 \MqttSocketTimeoutS{} detik, batas handshake TLS \MqttTlsHandshakeS{} detik, dan
@@ -62,8 +68,10 @@ belum waktunya.
 berukuran \CmdQueue{} lalu menjalankannya. \\
 \code{ntpTick} & setiap iterasi & Menunggu hasil SNTP, menggeser UTC ke waktu
 lokal, menulis hasilnya ke RTC, menampilkannya di LCD. \\
-\code{feedTick} & setiap iterasi & Menjalankan state machine gate; hanya bekerja
-saat fase tidak idle. \\
+\code{feedTick} & setiap iterasi & Menjalankan state machine gate enam fase;
+hanya bekerja saat fase tidak idle. \\
+\code{hw::stepperTick} & setiap iterasi & Memajukan motor satu langkah penuh tiap
+\StepperStepMs{} ms selama bergerak; melepas kumparan saat target tercapai. \\
 \code{sensorTick} & \SensorMs{} ms & Mengukur jarak dan menghitung persentase sisa
 pakan. \\
 \code{phTick} & \PhIntervalMs{} ms & Membaca ADC probe pH, menghitung median lima
@@ -90,8 +98,9 @@ titik buffer (pH referensi dari pH meter): \PhCalPhB{} pada \PhCalMvB{} mV,
 4,01--6,86 dan 6,86--9,18 masing-masing memakai interpolasi linear dengan titik tengah
 sebagai batas; bacaan di luar rentang ketiga buffer
 diekstrapolasi memakai segmen terdekat. Bacaan di luar 100--3200 mV dianggap probe lepas
-dan tidak dipublikasikan. Tidak ada pengukuran suhu maupun kompensasi suhu pada iterasi
-ini.
+dan tidak dipublikasikan. DS18B20 pada GPIO \PinTemp{} (1-Wire) membaca suhu air tiap
+3 detik dan mengoreksi pH dengan rasio kemiringan Nernst terhadap 25~$^\circ$C
+di sekitar titik isopotensial 7.
 
 Sensor TDS dibaca pada GPIO \PinTds{}, juga melalui ADC1. Keluaran \code{AOUT}
 modul masuk langsung ke pin tanpa pembagi tegangan dan tanpa skala balik; satu
@@ -100,33 +109,17 @@ Tegangan pin $mV$ dikonversi ke volt $V = mV/1000$ dan dihitung pada 25 °C:
 \begin{align*}
   \mathit{raw} &= (133.42\,V^3 - 255.86\,V^2 + 857.39\,V) \times 0.5,
 \end{align*}
-lalu $\mathit{raw}$ dipetakan ke ppm acuan secara piecewise-linear melalui tiga titik
-kalibrasi (\TdsCalRawA{} pada 142,00 mV $\to$ \TdsCalPpmA{} ppm;
-\TdsCalRawB{} pada 880,07 mV $\to$ \TdsCalPpmB{} ppm;
-\TdsCalRawC{} pada 1069,07 mV $\to$ \TdsCalPpmC{} ppm), dengan segmen B--C
-berkemiringan 1,901811 ppm/raw dan segmen terakhir diekstrapolasi ke atas. Titik B
-dikalibrasi ulang 16:40 terhadap TDS meter 353 ppm pada larutan nominal 359 ppm;
-titik C dikalibrasi ulang 17:06 terhadap TDS meter 486 ppm pada larutan nominal
-500 ppm yang masih valid. Titik B lama (338,004 pada 919,83 mV $\to$ 351,14 ppm)
-dan titik C lama (377,474597 pada 1026,67 mV $\to$ 480,444 ppm) sudah digantikan
-dan historis/pre-rekalibrasi. Contoh: 1000 mV ($V = 1{,}000$) menghasilkan
-$\mathit{raw} = 367{,}475$ dan 436,31 ppm; raw 367,647 (1000,46 mV) menghasilkan
-$\approx 436{,}64$ ppm. Tidak ada kompensasi suhu: firmware mengasumsikan suhu
-larutan 25 °C karena modul tidak memiliki sensor suhu; suhu larutan tidak tercatat
-pada titik kalibrasi. Validasi pasca-flash 16:42:11--16:42:38 pada larutan nominal
-359 ppm (10 bacaan) memberi rata-rata 352,22 ppm terhadap 353 ppm (MAE
-$0{,}312\%$, galat rerata bertanda $-0{,}221\%$, maksimum $0{,}822\%$); validasi
-pasca-flash 17:09:13--17:09:40 pada larutan 500 ppm (10 bacaan) memberi rata-rata
-483,91 ppm terhadap 486 ppm (MAE $0{,}430\%$, galat rerata bertanda $-0{,}430\%$,
-maksimum $0{,}905\%$); keduanya lulus batas 5\%. Aquades 142 mV $\to$ 0,0 ppm.
-Window 500 ppm 15:54 (1024,08 mV) dan 16:22 (1013,90 mV) diukur sebelum kalibrasi
-ulang B/C dan bersifat historis/pre-rekalibrasi. Titik 500 ppm historis 14:06
-(971,33 mV, 480,6 ppm) terprediksi 416,1 ppm dengan kalibrasi saat ini dan
-konfliknya belum terselesaikan; validasi multi-titik 0/100/250/500 ppm belum
-lengkap. Audit konsistensi 30-12-2026: konstanta kalibrasi aktif dipertahankan;
-bacaan live 359 ppm 1013 mV $\to$ 445,7 ppm terhadap acuan 353 ppm tidak dapat
-diperbaiki dengan kalibrasi statis; verifikasi suhu/probe/referensi masih tertunda
-dan sensor belum dinyatakan konsisten/tervalidasi.
+lalu $\mathit{raw}$ dipetakan ke ppm secara linier melalui dua titik kalibrasi:
+\TdsCalRawA{} pada 142,00 mV $\to$ \TdsCalPpmA{} ppm (aquades) dan
+\TdsCalRawB{} pada 1055 mV $\to$ \TdsCalPpmB{} ppm (standar nominal 500 ppm,
+suhu larutan 27~°C), dengan kemiringan 1,516385 ppm/raw; segmen di atas titik B
+diekstrapolasi dengan kemiringan yang sama. TDS meter genggam tidak dipakai
+sebagai acuan karena bacaannya berubah setiap baterai dipasang ulang. Contoh:
+1000 mV ($V = 1{,}000$) menghasilkan $\mathit{raw} = 367{,}475$ dan 468,5 ppm.
+DS18B20 (GPIO \PinTemp{}) mengoreksi suhu: deviasi di atas titik nol diskalakan dari
+suhu kalibrasi 27~°C ke 25~°C dengan koefisien $2\%/^\circ$C sebelum pemetaan
+linier; tanpa suhu valid dipakai raw apa adanya. Validasi multi-titik 0/100/250/500 ppm
+belum dilakukan sehingga sensor belum dinyatakan tervalidasi penuh.
 Tegangan pin di luar \TdsAdcMinMv--\TdsAdcMaxMv{} mV (80--2300 mV) dianggap modul
 terlepas/wiring fault: riwayat median dikosongkan dan pembacaan ditandai invalid
 (ppm $-1$) sehingga field \code{tds_ppm}/\code{tds_mv} tidak dipublikasikan. Batas
@@ -140,17 +133,19 @@ ditampilkan di dashboard (\chapref{ch:05-website}).
 
 \section{Mesin Keadaan Gate Pakan}
 
-Gerakan gate dijalankan sebagai mesin keadaan berfase empat: idle, membuka,
-menutup, dan jeda antar porsi. Nama fase pada kode mengikuti urutan itu, mulai
-dari \code{FEED_IDLE} sampai \code{FEED_GAP}. Setiap fase hanya mencatat waktu
-masuknya, dan \code{feedTick} memeriksa selisih \code{millis()} terhadap waktu
-itu. Dengan pola ini gate dapat membuka dan menutup berkali-kali
-tanpa menghentikan penerimaan perintah atau pembaruan LCD.
-\figref{fig:fw-state-feed} menggambarkan transisinya dan
+Gerakan gate dijalankan sebagai mesin keadaan berfase enam: idle, membuka,
+terbuka, menutup, settle, dan jeda antar porsi. Nama fase pada kode mengikuti
+urutan itu, mulai dari \code{FEED_IDLE}, \code{FEED_OPENING}, \code{FEED_OPEN},
+\code{FEED_CLOSING}, \code{FEED_SETTLE}, sampai \code{FEED_GAP}. Setiap fase hanya
+mencatat waktu masuknya, dan \code{feedTick} memeriksa selisih \code{millis()}
+terhadap waktu itu; perpindahan langkah motor sendiri dimajukan oleh
+\code{stepperTick} tiap \StepperStepMs{} ms. Dengan pola ini gate dapat membuka
+dan menutup berkali-kali tanpa menghentikan penerimaan perintah atau pembaruan
+LCD. \figref{fig:fw-state-feed} menggambarkan transisinya dan
 \tabref{tab:04-state} memerinci kondisinya.
 
-\figureasset[\linewidth]{fw-state-feed}{Mesin keadaan gate pakan: fase idle, membuka, menutup,
-dan jeda antar porsi.}{fig:fw-state-feed}
+\figureasset[\linewidth]{fw-state-feed}{Mesin keadaan gate pakan: fase idle, membuka,
+terbuka, menutup, settle, dan jeda antar porsi.}{fig:fw-state-feed}
 
 \begin{table}[H]
 \centering
@@ -161,30 +156,38 @@ dan jeda antar porsi.}{fig:fw-state-feed}
 \toprule
 \textbf{Dari} & \textbf{Ke} & \textbf{Kondisi} & \textbf{Aksi} \\
 \midrule
-\code{FEED_IDLE} & \code{FEED_OPEN} & \code{feedStart()} dipanggil, fase masih
-idle, servo siap & Buka gate, catat waktu fase. \\
-\code{FEED_OPEN} & \code{FEED_CLOSING} & Lewat \PortionOpenMs{} ms sejak gate
-dibuka & Tutup gate, catat waktu fase. \\
-\code{FEED_CLOSING} & \code{FEED_GAP} & Lewat \SettleMs{} ms dan porsi masih
-tersisa & Catat waktu fase. \\
-\code{FEED_CLOSING} & \code{FEED_IDLE} & Lewat \SettleMs{} ms dan porsi habis &
-\code{finishFeed()}: tutup gate, ukur jarak, publikasikan hasil. \\
-\code{FEED_GAP} & \code{FEED_OPEN} & Lewat \GapMs{} ms sejak gate ditutup & Buka
-gate untuk porsi berikutnya. \\
+\code{FEED_IDLE} & \code{FEED_OPENING} & \code{feedStart()} dipanggil saat fase
+idle dan stepper siap & \code{stepperOpen()}, catat waktu fase. \\
+\code{FEED_OPENING} & \code{FEED_OPEN} & \code{stepperAtTarget()} setelah
+\StepperOpenSteps{} langkah & Catat waktu fase. \\
+\code{FEED_OPEN} & \code{FEED_CLOSING} & Lewat \PortionOpenMs{} ms sejak fase
+terbuka & \code{stepperClose()}, catat waktu fase. \\
+\code{FEED_CLOSING} & \code{FEED_SETTLE} & \code{stepperAtTarget()} setelah
+kembali ke posisi 0 & Catat waktu fase. \\
+\code{FEED_SETTLE} & \code{FEED_GAP} & Lewat \StepperSettleMs{} ms dan sisa porsi
+setelah dikurangi masih $> 0$ & Catat waktu fase. \\
+\code{FEED_SETTLE} & \code{FEED_IDLE} & Lewat \StepperSettleMs{} ms dan sisa porsi
+setelah dikurangi menjadi 0 & \code{finishFeed()}: ukur jarak, publikasikan
+hasil. \\
+\code{FEED_GAP} & \code{FEED_OPENING} & Lewat \GapMs{} ms sejak fase jeda &
+\code{stepperOpen()}, catat waktu fase. \\
 \bottomrule
 \end{tabular}
 \end{table}
 
 \figref{fig:fw-feed-timing} menempatkan transisi itu pada garis waktu satu perintah
-dua porsi. Satu siklus porsi memerlukan \PortionCycleMs{} ms dan jeda \GapMs{} ms
+dua porsi. Satu siklus porsi memerlukan \PortionCycleMs{} ms (buka
+\StepperOpenTravelMs{} ms, tahan \PortionOpenMs{} ms, tutup
+\StepperOpenTravelMs{} ms, settle \StepperSettleMs{} ms) dan jeda \GapMs{} ms
 disisipkan di antara dua porsi. Urutan publikasi pada akhir rangkaian sengaja
 dibedakan menurut asal perintah: untuk pakan terjadwal, event dikirim lebih dahulu
 baru telemetri, karena platform memakai baris telemetri terakhir sebagai level
 sebelum; untuk pakan manual urutannya dibalik, agar saat ack tiba platform sudah
 memiliki level sesudah.
 
-\figuretikz[\linewidth]{fw-feed-timing}{Garis waktu satu perintah dua porsi: buka, tutup,
-settle, jeda, lalu porsi kedua, diakhiri publikasi hasil dan ack.}{fig:fw-feed-timing}
+\figuretikz[\linewidth]{fw-feed-timing}{Garis waktu satu perintah dua porsi: buka,
+tahan terbuka, tutup, settle, jeda, lalu porsi kedua, diakhiri publikasi hasil
+dan ack.}{fig:fw-feed-timing}
 
 \section{Konfigurasi Tersimpan}
 
@@ -239,7 +242,7 @@ setiap entri menempati satu bit pada bitmask harian sehingga tidak dapat berjala
 dua kali pada hari yang sama meskipun perangkat di-reboot.
 
 Empat keadaan membuat jadwal tidak dieksekusi. Bila gate sibuk, eksekusi ditunda ke
-detik berikutnya selama masih di dalam jendela. Bila servo tidak terpasang atau
+detik berikutnya selama masih di dalam jendela. Bila stepper tidak siap atau
 hopper terbaca kosong, jadwal ditandai sudah dijalankan hari itu dan dilewati,
 karena mencoba lagi hanya mengulang kegagalan yang sama. Bila jam belum valid, tidak
 ada jadwal yang dicoba. Pembedaan antara ``ditunda'' dan ``ditandai dijalankan''
@@ -307,10 +310,11 @@ Setelah koneksi MQTT pertama terbentuk, firmware mempublikasikan tepat satu even
 bila jam sudah valid. Event tidak diulang saat koneksi MQTT tersambung ulang pada boot
 yang sama.
 
-Reset dari watchdog menutup gate: servo kembali ke posisi tertutup saat boot. Pemberian
-pakan yang sedang berjalan hilang dan tidak dilanjutkan, tetapi penanda jadwal yang
-sudah dijalankan dapat sudah tersimpan di NVS sehingga jadwal itu tidak diulang pada
-hari yang sama.
+Reset dari watchdog menutup gate: saat boot firmware menetapkan posisi stepper 0
+(tertutup) dan membuat keempat pin IN1--IN4 driver LOW sehingga kumparan tidak
+berenergi. Pemberian pakan yang sedang berjalan hilang dan tidak dilanjutkan,
+tetapi penanda jadwal yang sudah dijalankan dapat sudah tersimpan di NVS sehingga
+jadwal itu tidak diulang pada hari yang sama.
 
 \src{firmware/esp32_feeder/esp32_feeder.ino, firmware/esp32_feeder/net.cpp, firmware/esp32_feeder/config.h}
 
@@ -333,8 +337,9 @@ karena periferal hilang; yang hilang hanya kemampuan terkait
 Sensor ultrasonik & Telemetri tetap dikirim tanpa \code{distance_cm} dan berstatus
 \code{error}; level pakan tidak diketahui; pakan manual tetap diizinkan karena tidak
 ada pembacaan level yang dapat dipakai sebagai penjaga. \\
-Motor servo & Pakan manual dijawab \code{error_servo}; jadwal dilewati dan ditandai
-sudah dijalankan untuk hari itu. \\
+Motor stepper 28BYJ-48 / driver ULN2003A & Tidak ada deteksi umpan balik; perintah
+pakan tetap diterima dan dijalankan. Bila modul tidak siap, perintah dijawab
+\code{error_stepper}; jadwal dilewati dan ditandai sudah dijalankan untuk hari itu. \\
 Modul RTC & \code{set_rtc} tetap berhasil dengan jam internal di RAM, tetapi jam
 hilang saat reboot; jadwal baru berjalan setelah \code{set_rtc} atau sinkronisasi
 NTP. \\
@@ -366,7 +371,7 @@ PubSubClient & Nick O'Leary & 2.8+ & Klien MQTT sinkron, LWT, buffer. \\
 ArduinoJson & Benoit Blanchon & 7.x & Parse perintah dan susun payload. \\
 RTClib & Adafruit & 2.1+ & Akses DS3231. \\
 LiquidCrystal I2C & Frank de Brabander & 1.1+ & LCD1602 melalui PCF8574. \\
-ESP32Servo & K. Harrington, J. K. Bennett & 0.13+ & PWM servo berbasis LEDC. \\
+OneWire & Paul Stoffregen & 2.3.8+ & Antarmuka 1-Wire untuk DS18B20 suhu air. \\
 \bottomrule
 \end{tabular}
 \end{table}

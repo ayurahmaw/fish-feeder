@@ -32,6 +32,8 @@ struct Telemetry {
   bool tdsValid;
   float tdsPpm;
   float tdsMv;
+  bool waterTempValid;
+  float waterTempC;
 };
 
 void begin();

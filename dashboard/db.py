@@ -139,11 +139,11 @@ def _migrate_hopper_calibration(conn) -> None:
 
 
 def _migrate_command_types(conn) -> None:
-    """Rebuild `commands` when its type CHECK predates `servo_test`."""
+    """Rebuild `commands` when its type CHECK predates `stepper_test`."""
     row = conn.execute(
         "SELECT sql FROM sqlite_master WHERE type = 'table' AND name = 'commands'"
     ).fetchone()
-    if row is None or "servo_test" in (row["sql"] or ""):
+    if row is None or "stepper_test" in (row["sql"] or ""):
         return
     conn.executescript(
         """
@@ -156,7 +156,7 @@ def _migrate_command_types(conn) -> None:
           type           TEXT    NOT NULL
                          CHECK (type IN ('manual_feed', 'set_schedule',
                                          'set_threshold', 'set_rtc', 'get_state',
-                                         'servo_test')),
+                                         'stepper_test')),
           payload        TEXT    NOT NULL CHECK (json_valid(payload)),
           status         TEXT    NOT NULL DEFAULT 'pending'
                          CHECK (status IN ('pending', 'sent', 'success', 'failed',
@@ -167,8 +167,9 @@ def _migrate_command_types(conn) -> None:
         );
         INSERT INTO commands (id, command_id, device_id, type, payload, status,
                               result_message, created_at, acked_at)
-          SELECT id, command_id, device_id, type, payload, status,
-                 result_message, created_at, acked_at
+          SELECT id, command_id, device_id,
+                 CASE WHEN type = 'servo_test' THEN 'stepper_test' ELSE type END,
+                 payload, status, result_message, created_at, acked_at
           FROM commands_old;
         DROP TABLE commands_old;
         CREATE INDEX IF NOT EXISTS idx_commands_device_time
@@ -190,6 +191,7 @@ WITH latest AS (
          t.ph_mv,
          t.tds_ppm,
          t.tds_mv,
+         t.water_temp_c,
          t.recorded_at,
          ROW_NUMBER() OVER (
            PARTITION BY t.device_id ORDER BY t.recorded_at DESC, t.id DESC
@@ -216,6 +218,7 @@ SELECT
   l.ph_mv,
   l.tds_ppm,
   l.tds_mv,
+  l.water_temp_c,
   l.recorded_at              AS measured_at,
   CASE
     WHEN l.feed_level_pct IS NULL THEN NULL
@@ -258,6 +261,7 @@ _WATER_TELEMETRY_COLUMNS = {
     "ph_mv": "REAL",
     "tds_ppm": "REAL",
     "tds_mv": "REAL",
+    "water_temp_c": "REAL",
 }
 
 # Pre-TDS schema identifiers, kept only so existing databases can be migrated.
@@ -480,12 +484,13 @@ def insert_telemetry(
     ph_mv=None,
     tds_ppm=None,
     tds_mv=None,
+    water_temp_c=None,
 ):
     cur = connection().execute(
         "INSERT INTO telemetry "
         "(device_id, distance_cm, feed_level_pct, state, ph, ph_mv, "
-        " tds_ppm, tds_mv) "
-        "VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+        " tds_ppm, tds_mv, water_temp_c) "
+        "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
         (
             device_id,
             distance_cm,
@@ -495,6 +500,7 @@ def insert_telemetry(
             ph_mv,
             tds_ppm,
             tds_mv,
+            water_temp_c,
         ),
     )
     return cur.lastrowid
@@ -503,7 +509,7 @@ def insert_telemetry(
 def latest_telemetry(device_id: int):
     row = connection().execute(
         "SELECT distance_cm, feed_level_pct, ph, ph_mv, tds_ppm, tds_mv, "
-        "recorded_at FROM telemetry "
+        "water_temp_c, recorded_at FROM telemetry "
         "WHERE device_id = ? ORDER BY recorded_at DESC, id DESC LIMIT 1",
         (device_id,),
     ).fetchone()
@@ -513,7 +519,7 @@ def latest_telemetry(device_id: int):
 def telemetry_series(device_id: int, since: str):
     rows = connection().execute(
         "SELECT recorded_at, distance_cm, feed_level_pct, state, "
-        "ph, ph_mv, tds_ppm, tds_mv "
+        "ph, ph_mv, tds_ppm, tds_mv, water_temp_c "
         "FROM telemetry "
         "WHERE device_id = ? AND recorded_at >= ? ORDER BY recorded_at",
         (device_id, since),

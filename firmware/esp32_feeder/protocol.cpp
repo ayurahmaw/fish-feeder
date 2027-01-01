@@ -185,10 +185,13 @@ void publishTelemetry(const Telemetry &t) {
     doc["tds_ppm"] = roundf(t.tdsPpm * 10.0f) / 10.0f;
     doc["tds_mv"] = (int)roundf(t.tdsMv);
   }
+  if (t.waterTempValid) {
+    doc["water_temp_c"] = roundf(t.waterTempC * 100.0f) / 100.0f;
+  }
   if (hw::clockValid()) {
     doc["ts"] = hw::clockIso();
   }
-  publishJson("telemetry", doc, 448);
+  publishJson("telemetry", doc, 512);
   if (t.phValid && t.ph >= 0) {
     Serial.printf("[telemetry] state=%s distance=%.1f pct=%d ph=%.2f\n", t.state,
                   t.distanceCm, t.feedPct, t.ph);

@@ -59,7 +59,7 @@ sequenceDiagram
     DASH->>DB: BEGIN IMMEDIATE, insert commands sent plus feeding_logs pending
     DASH->>B: publish command manual_feed QoS 1
     B-->>ESP: command manual_feed portions 2
-    ESP->>ESP: feedStart, gate open 1000 ms, settle 300 ms, gap 200 ms
+    ESP->>ESP: feedStart, stepper open 256 steps 45 deg 512 ms, hold 1000 ms, close 512 ms, settle 300 ms, gap 200 ms, 2 portions 4848 ms
     ESP->>B: publish telemetry with post-feed level
     ESP->>B: publish ack result ok
     B-->>W: ack cmd-... result ok
@@ -71,7 +71,7 @@ sequenceDiagram
   rect rgb(255, 246, 224)
     Note over ESP,DB: (d) failure paths
     alt ack carries an error result
-      ESP->>B: publish ack error_busy or error_servo
+      ESP->>B: publish ack error_busy or error_stepper
       B-->>W: ack with error result
       W->>DB: apply_ack failed and insert feed_failed critical
       DB-->>DASH: command failed, alert raised

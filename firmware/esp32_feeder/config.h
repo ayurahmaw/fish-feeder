@@ -58,7 +58,11 @@
 // ===========================================================================
 // Pins — ESP32-WROOM-32 DevKit V1 (30-pin)
 // ===========================================================================
-#define PIN_SERVO 13
+// Stepper driver ULN2003A IN1..IN4. GPIO13 dibebaskan/tidak dipakai.
+#define PIN_STEPPER_IN1 25
+#define PIN_STEPPER_IN2 26
+#define PIN_STEPPER_IN3 27
+#define PIN_STEPPER_IN4 32
 #define PIN_TRIG 5
 #define PIN_ECHO 18
 #define PIN_SDA 21
@@ -69,14 +73,26 @@
 #define PIN_PH_ADC 34
 #define PIN_TDS_ADC 35
 
+// DS18B20 1-Wire suhu air: VDD 3V3, GND, DQ GPIO4 dengan pull-up 4.7k (5k
+// dari dua 10k paralel) ke 3V3. Jangan beri VDD/pull-up 5 V — GPIO ESP32
+// tidak 5 V tolerant.
+#define PIN_WATER_TEMP 4
+#define WATER_TEMP_INTERVAL_MS 3000UL
+#define WATER_TEMP_CONVERSION_MS 800UL
+#define WATER_TEMP_VALID_MIN_C 0.0f
+#define WATER_TEMP_VALID_MAX_C 55.0f
+
 // ===========================================================================
-// Servo gate (SG90)
+// Stepper gate — 28BYJ-48 5VDC + ULN2003A Darlington driver
 // ===========================================================================
-#define SERVO_MIN_US 500
-#define SERVO_MAX_US 2400
-#define SERVO_CLOSED_DEG 0
-#define SERVO_OPEN_DEG 90
-#define SERVO_SETTLE_MS 300
+// 4-phase unipolar, 5-wire (red common +5V, 4 coil leads ke OUT1..OUT4),
+// gearbox internal 1:64 -> 2048 full steps/rev. Full-step dua koil, urutan
+// IN1..IN4 = 1100, 0110, 0011, 1001. 256 langkah = 45 derajat buka.
+#define STEPPER_STEPS_PER_REV 2048
+#define STEPPER_OPEN_STEPS 256
+#define STEPPER_OPEN_DEG 45
+#define STEPPER_STEP_MS 2
+#define STEPPER_SETTLE_MS 300
 #define PORTION_OPEN_MS 1000
 #define PORTION_GAP_MS 200
 
@@ -111,6 +127,10 @@
 // 3,5 mV). Segmen asam 4,00-6,85: -136,49 mV/pH; segmen basa 6,85-9,09:
 // -188,84 mV/pH. Nilai tengah A dipakai bersama kedua segmen; bacaan di
 // luar ketiga titik diekstrapolasi dari segmen terdekat.
+// Kompensasi suhu memakai DS18B20: kalibrasi dianggap pada 25 C; pH
+// dikoreksi dengan rasio kemiringan Nernst terhadap titik isopotensial 7.
+#define PH_CAL_TEMP_C 25.0f
+#define PH_ISO_PH 7.0f
 #define PH_CAL_PH_A 6.85f
 #define PH_CAL_MV_A 1698.0f
 #define PH_CAL_PH_B 4.00f
@@ -123,8 +143,10 @@
 // ===========================================================================
 // Spesifikasi referensi DFRobot Gravity Analog TDS (SEN0244): suplai 3,3-5,5 V,
 // keluaran analog 0-2,3 V, rentang 0-1000 ppm, akurasi +/-10% F.S. pada 25 C,
-// tanpa sensor suhu. AOUT masuk langsung ke GPIO35 (ADC1_CH7): tidak ada
-// pembagi tegangan dan tidak ada kompensasi suhu (firmware asumsi 25 C).
+// tanpa sensor suhu internal. AOUT masuk langsung ke GPIO35 (ADC1_CH7): tidak
+// ada pembagi tegangan. Kompensasi suhu memakai DS18B20: deviasi konduktivitas
+// di atas titik nol diskalakan ke 25 C dengan koefisien 2%/C terhadap titik
+// kalibrasi 500 ppm pada 27 C.
 // Satu sampel ADC per tick; median 5 x 3 detik = 15 detik perataan.
 #define TDS_INTERVAL_MS 3000UL
 #define TDS_SAMPLES 5
@@ -136,27 +158,25 @@
 #define TDS_ADC_MAX_MV 2300
 #define TDS_VALID_MIN_PPM 0.0f
 #define TDS_VALID_MAX_PPM 1000.0f
+#define TDS_TEMP_COEFF 0.02f
+#define TDS_TEMP_CAL_C 27.0f
 
 // Konversi 25 C: V = mV/1000, raw = (133.42*V^3 - 255.86*V^2 + 857.39*V) * 0.5.
-// Kalibrasi 3 titik (30-12-2026) memetakan raw (tanpa satuan) ke ppm acuan
-// TDS meter secara piecewise-linear (pola sama dengan kalibrasi pH):
-//   A aquades : raw  58,486 (142,00 mV)      ->   0,0 ppm
-//   B 359 ppm : raw 323,667507 (880,07 mV)   -> 353,0 ppm (rekalibrasi 16:40, meter 353)
-//   C 500 ppm : raw 393,600837 (1069,07 mV)  -> 486,0 ppm (rekalibrasi 17:06, meter 486)
-// C lama 377,474597 (1026,67 mV / 480,444 ppm) diganti karena sensor bergeser
-// ke 1069,07 mV pada larutan 500 ppm yang sama (meter 486 ppm, larutan valid).
-// B lama 338,004 (919,83 mV / 351,14 ppm) diganti karena sensor bergeser
-// ke 880,07 mV pada larutan 359 ppm yang sama (meter 353 ppm).
-// Historis 14:06 (971,33 mV / 480,6 ppm) terprediksi ~416,09 ppm (-13,42%)
-// dengan B/C baru; konflik dan ketiadaan kompensasi suhu (asumsi 25 C, suhu
-// tidak dicatat) tercatat di .omp/orchestra/tds-500-fit.md.
-// Segmen terakhir diekstrapolasi ke atas; clamp 0..1000 ppm.
+// Kalibrasi 2 titik (01-01-2027) memetakan raw (tanpa satuan) ke ppm secara
+// linier: titik nol aquades dan satu standar nominal 500 ppm. TDS meter
+// genggam tidak dipakai sebagai acuan karena hasilnya berubah setiap baterai
+// dipasang ulang.
+//   A aquades  : raw 58,486 (142,00 mV) -> 0,0 ppm
+//   B 500 ppm  : raw 388,218 (1055 mV)  -> 500,0 ppm
+// B diukur pada standar nominal 500 ppm, suhu larutan 27 C, median bacaan
+// stabil 1054-1060 mV (acuan 1055 mV). Karena tidak ada sensor suhu, kalibrasi
+// ini mematok bacaan benar di 27 C; pada suhu lain galat mengikuti koefisien
+// suhu konduktivitas (~2%/C) dan belum dikompensasi.
+// Di atas B diekstrapolasi dengan kemiringan yang sama; clamp 0..1000 ppm.
 #define TDS_CAL_RAW_A 58.486f
 #define TDS_CAL_PPM_A 0.0f
-#define TDS_CAL_RAW_B 323.667507f
-#define TDS_CAL_PPM_B 353.0f
-#define TDS_CAL_RAW_C 393.600837f
-#define TDS_CAL_PPM_C 486.0f
+#define TDS_CAL_RAW_B 388.218f
+#define TDS_CAL_PPM_B 500.0f
 
 // ===========================================================================
 // Timing (no delay() in loop(); everything is millis()-driven)

@@ -1,6 +1,8 @@
-% Feed timing — 2-portion manual feed (2800 ms total)
-% PORTION_OPEN_MS 1000, SERVO_SETTLE_MS 300, PORTION_GAP_MS 200 (config.h);
-% phase machine FEED_IDLE / OPEN / CLOSING / GAP (esp32_feeder.ino).
+% Feed timing — 2-portion manual feed (4848 ms total)
+% 28BYJ-48 5VDC + ULN2003A; full-step IN1..IN4 = 1100, 0110, 0011, 1001 on GPIO25/26/27/32.
+% STEPPER_STEPS_PER_REV 2048, STEPPER_OPEN_STEPS 256 (45 deg), STEPPER_STEP_MS 2,
+% PORTION_OPEN_MS 1000, STEPPER_SETTLE_MS 300, PORTION_GAP_MS 200 (config.h);
+% phase machine FEED_IDLE / FEED_OPENING / FEED_OPEN / FEED_CLOSING / FEED_SETTLE / FEED_GAP (esp32_feeder.ino).
 \documentclass[border=8pt]{standalone}
 \usepackage{xcolor}          % \definecolor must exist before colors.tex is read
 \input{preamble/colors}
@@ -10,118 +12,158 @@
 \pdftrailerid{}
 \begin{document}
 \sffamily\small
+% time -> x mapping: 0..4848 ms across 1.90..15.00 cm
+\newcommand{\tx}[1]{1.90+(#1)*0.0027021452}
 \begin{tikzpicture}[
   x=1cm, y=1cm,
   >=Stealth,
-  % time -> x mapping: 0..3000 ms across 1.70..15.00 cm
   brace/.style={decorate, decoration={brace, amplitude=3.4pt}, draw=muted, line width=0.6pt},
   braceb/.style={decorate, decoration={brace, amplitude=5pt, mirror}, draw=ink, line width=0.7pt},
   helper/.style={draw=muted, line width=0.5pt, densely dotted},
   pha/.style={draw=ink, line width=0.7pt, fill=white, align=center,
-              font=\sffamily\footnotesize, inner sep=1pt},
+              font=\sffamily\scriptsize, inner sep=0.5pt},
   tick/.style={draw=muted, line width=0.5pt},
   ]
 
 % =========================================================================
-% (a) servo gate angle
+% (a) stepper gate angle / step count
 % =========================================================================
-\node[anchor=west, text=ink, font=\sffamily\bfseries\small] at (0.20,10.00) {(a)};
-\node[anchor=west, text=ink, align=left, font=\sffamily\footnotesize] at (0.20,9.55)
-  {servo gate\\angle};
+\node[anchor=west, text=ink, font=\sffamily\bfseries\small] at (0.20,12.10) {(a)};
+\node[anchor=west, text=ink, align=left, font=\sffamily\footnotesize] at (0.20,11.55)
+  {stepper gate\\angle / steps};
 
-% axis ends of the angle row
-\draw[helper] (1.70,9.00) -- (15.00,9.00);
+% axis levels of the angle / step row
+\draw[helper] ({\tx{0}},9.80) -- ({\tx{4848}},9.80);
+\draw[helper] ({\tx{0}},11.20) -- ({\tx{4848}},11.20);
 
-\draw[draw=accent, line width=1.6pt]
-  (1.70,9.00) -- (1.70,11.00) --
-  ({1.70+1000*0.0044333},11.00) -- ({1.70+1000*0.0044333},9.00) --
-  ({1.70+1500*0.0044333},9.00)  -- ({1.70+1500*0.0044333},11.00) --
-  ({1.70+2500*0.0044333},11.00) -- ({1.70+2500*0.0044333},9.00) --
-  ({1.70+2800*0.0044333},9.00)  -- (15.00,9.00);
+% ticks on the left
+\node[anchor=east, text=accent, font=\sffamily\footnotesize] at (1.82,11.20) {45\textdegree};
+\node[anchor=east, text=accent, font=\sffamily\scriptsize] at (1.82,10.88) {256 steps};
+\node[anchor=east, text=accent, font=\sffamily\footnotesize] at (1.82,9.80) {0\textdegree};
+\node[anchor=east, text=accent, font=\sffamily\scriptsize] at (1.82,9.48) {0 steps};
 
-\node[anchor=east, text=accent, font=\sffamily\footnotesize] at (1.62,11.00) {90\textdegree};
-\node[anchor=east, text=accent, font=\sffamily\footnotesize] at (1.62,9.00)  {0\textdegree};
-\node[anchor=center, text=accent, font=\sffamily\footnotesize] at ({1.70+500*0.0044333},10.45) {90\textdegree\ open};
-\node[anchor=center, text=accent, font=\sffamily\footnotesize] at ({1.70+1250*0.0044333},9.35) {0\textdegree};
-\node[anchor=center, text=accent, font=\sffamily\footnotesize] at ({1.70+2000*0.0044333},10.45) {90\textdegree\ open};
-\node[anchor=center, text=accent, font=\sffamily\footnotesize] at ({1.70+2650*0.0044333},9.35) {0\textdegree};
-
-
+% solid ramps = 256 full steps at 2 ms/step; dashed holds = coils de-energized at target
+\draw[draw=accent, line width=1.6pt] ({\tx{0}},9.80) -- ({\tx{512}},11.20);
+\draw[draw=muted, line width=1.4pt, dashed] ({\tx{512}},11.20) -- ({\tx{1512}},11.20);
+\draw[draw=accent, line width=1.6pt] ({\tx{1512}},11.20) -- ({\tx{2024}},9.80);
+\draw[draw=muted, line width=1.4pt, dashed] ({\tx{2024}},9.80) -- ({\tx{2524}},9.80);
+\draw[draw=accent, line width=1.6pt] ({\tx{2524}},9.80) -- ({\tx{3036}},11.20);
+\draw[draw=muted, line width=1.4pt, dashed] ({\tx{3036}},11.20) -- ({\tx{4036}},11.20);
+\draw[draw=accent, line width=1.6pt] ({\tx{4036}},11.20) -- ({\tx{4548}},9.80);
+\draw[draw=muted, line width=1.4pt, dashed] ({\tx{4548}},9.80) -- ({\tx{4848}},9.80);
 
 % =========================================================================
 % duration braces over row (a)
 % =========================================================================
+\foreach \a/\b in {%
+  0/512, 512/1512, 1512/2024, 2024/2324, 2324/2524,
+  2524/3036, 3036/4036, 4036/4548, 4548/4848}{%
+  \draw[brace] ({\tx{\a}},11.40) -- ({\tx{\b}},11.40);}
+
 \foreach \a/\b/\lab in {%
-  0/1000/{1000 ms},
-  1000/1300/{300 ms},
-  1300/1500/{200 ms},
-  1500/2500/{1000 ms},
-  2500/2800/{300 ms}}{%
-  \draw[brace] ({1.70+\a*0.0044333},11.10) -- ({1.70+\b*0.0044333},11.10);
+  0/512/{512 ms},
+  512/1512/{1000 ms},
+  1512/2024/{512 ms},
+  2524/3036/{512 ms},
+  3036/4036/{1000 ms},
+  4036/4548/{512 ms}}{%
   \node[anchor=south, text=ink, font=\sffamily\footnotesize, inner sep=1.5pt]
-    at ({1.70+(\a+\b)/2*0.0044333},11.16) {\lab};}
+    at ({\tx{(\a+\b)/2}},11.46) {\lab};}
+
+\foreach \a/\b/\lab in {%
+  2024/2324/{300 ms},
+  2324/2524/{200 ms},
+  4548/4848/{300 ms}}{%
+  \node[anchor=center, text=ink, font=\sffamily\footnotesize, inner sep=1.5pt, rotate=90]
+    at ({\tx{(\a+\b)/2}},12.00) {\lab};}
 
 % =========================================================================
 % (b) firmware phase
 % =========================================================================
-\node[anchor=west, text=ink, font=\sffamily\bfseries\small] at (0.20,7.62) {(b)};
-\node[anchor=west, text=ink, align=left, font=\sffamily\footnotesize] at (0.20,6.95)
+\node[anchor=west, text=ink, font=\sffamily\bfseries\small] at (0.20,8.55) {(b)};
+\node[anchor=west, text=ink, align=left, font=\sffamily\footnotesize] at (0.20,7.82)
   {firmware\\phase};
 
-\foreach \a/\b/\lab/\col in {%
-  0/1000/OPEN/accentLight,
-  1000/1300/CLOSING/accentMid,
-  1300/1500/GAP/codeBg,
-  1500/2500/OPEN/accentLight,
-  2500/2800/CLOSING/accentMid,
-  2800/3000/IDLE/codeBg}{%
-  \draw[pha, fill=\col] ({1.70+\a*0.0044333},6.60) rectangle ({1.70+\b*0.0044333},8.00);
-  \node[anchor=center, font=\sffamily\footnotesize, text=ink]
-    at ({1.70+(\a+\b)/2*0.0044333},7.30) {\lab};}
+% IDLE before feedStart at 0 ms and again after finishFeed at 4848 ms
+\node[anchor=east, text=muted, font=\sffamily\scriptsize] at ({\tx{0}-0.08},9.15) {IDLE};
+\node[anchor=west, text=muted, font=\sffamily\scriptsize] at ({\tx{4848}+0.08},9.15) {IDLE};
 
-% helper lines from phase edges up to the angle waveform
-\foreach \t in {0,1000,1300,1500,2500,2800}{
-  \draw[helper] ({1.70+\t*0.0044333},8.00) -- ({1.70+\t*0.0044333},9.00);}
+\foreach \a/\b/\lab/\col/\rot in {%
+  0/512/OPENING/accentMid!40/0,
+  512/1512/OPEN/accentLight/0,
+  1512/2024/CLOSING/accentMid/0,
+  2024/2324/SETTLE/codeBg/90,
+  2324/2524/GAP/white/90,
+  2524/3036/OPENING/accentMid!40/0,
+  3036/4036/OPEN/accentLight/0,
+  4036/4548/CLOSING/accentMid/0,
+  4548/4848/SETTLE/codeBg/90}{%
+  \draw[pha, fill=\col] ({\tx{\a}},7.30) rectangle ({\tx{\b}},8.70);
+  \node[anchor=center, font=\sffamily\fontsize{5}{6}\selectfont, text=ink, rotate=\rot]
+    at ({\tx{(\a+\b)/2}},8.00) {\lab};}
+
+% helper lines from phase edges up to the angle / step waveform
+\foreach \t in {0,512,1512,2024,2324,2524,3036,4036,4548,4848}{
+  \draw[helper] ({\tx{\t}},8.70) -- ({\tx{\t}},9.80);}
 
 % =========================================================================
 % time axis
 % =========================================================================
-\draw[draw=ink, line width=0.8pt, -{Stealth[length=1.8mm]}] (1.60,5.80) -- (15.20,5.80);
-\node[anchor=south east, text=ink, font=\sffamily\footnotesize] at (15.17,5.86) {time (ms)};
-\foreach \t in {0,200,...,3000}{%
-  \draw[tick] ({1.70+\t*0.0044333},5.80) -- ({1.70+\t*0.0044333},5.55);
-  \node[anchor=north, text=muted, font=\sffamily\footnotesize, inner sep=1.5pt]
-    at ({1.70+\t*0.0044333},5.52) {\t};}
+\node[anchor=west, text=ink, font=\sffamily\footnotesize] at (0.20,6.40) {time (ms)};
+\draw[draw=ink, line width=0.8pt, -{Stealth[length=1.8mm]}] (1.78,6.40) -- (15.18,6.40);
 
-% labels of the two rows on the axis
-\foreach \t in {0,1000,1300,1500,2500,2800}{
-  \draw[helper] ({1.70+\t*0.0044333},6.60) -- ({1.70+\t*0.0044333},5.80);}
+\foreach \t in {0,500,...,4500}{%
+  \draw[tick] ({\tx{\t}},6.40) -- ({\tx{\t}},6.15);
+  \node[anchor=north, text=muted, font=\sffamily\footnotesize, inner sep=1.5pt]
+    at ({\tx{\t}},6.10) {\t};}
+\draw[tick] ({\tx{4848}},6.40) -- ({\tx{4848}},6.15);
+\node[anchor=north, text=muted, font=\sffamily\footnotesize, inner sep=1.5pt]
+  at ({\tx{4848}},6.10) {4848};
+
+% helper lines from phase edges down to the time axis
+\foreach \t in {0,512,1512,2024,2324,2524,3036,4036,4548,4848}{
+  \draw[helper] ({\tx{\t}},6.40) -- ({\tx{\t}},7.30);}
 
 % =========================================================================
 % total duration
 % =========================================================================
-\draw[braceb] (1.70,4.35) -- ({1.70+2800*0.0044333},4.35);
+\draw[braceb] ({\tx{0}},5.35) -- ({\tx{4848}},5.35);
 \node[anchor=north, text=ink, font=\sffamily\small, inner sep=2pt]
-  at ({1.70+1400*0.0044333},4.20) {\textbf{2800 ms} for 2 portions};
+  at ({\tx{2424}},5.18) {\textbf{4848 ms} for 2 portions};
 
 % =========================================================================
 % callout
 % =========================================================================
 \filldraw[fill=white, draw=accent!60, line width=0.7pt, rounded corners=3pt]
-  (0.20,0.88) rectangle (15.20,3.55);
-\node[anchor=north west, font=\sffamily\bfseries\small, text=accent] at (0.40,3.42)
+  (0.20,0.20) rectangle (15.20,4.35);
+\node[anchor=north west, font=\sffamily\bfseries\small, text=accent] at (0.40,4.22)
   {END OF FEED};
-\node[anchor=north west, align=left, font=\sffamily\footnotesize, text=ink] at (0.40,3.02)
-  {\texttt{finishFeed()}: close the gate $\rightarrow$ measure the distance $\rightarrow$
-   publish \texttt{telemetry} $\rightarrow$ publish \texttt{ack} (manual feed);\\
-   for a scheduled feed it publishes \texttt{state} (\texttt{scheduled\_feed}) and then \texttt{telemetry};\\
-   \textbf{every extra portion adds 1500 ms} (1000 open + 300 settle + 200 gap).};
 
-\node[anchor=north west, align=left, font=\sffamily\footnotesize, text=muted] at (0.40,2.06)
-  {PWM 50 Hz, 500--2400 $\mu$s (500 $\mu$s = 0\textdegree, 2400 $\mu$s = 90\textdegree);
-   servo signal on GPIO 13\\[1pt]
-   \texttt{PORTION\_OPEN\_MS} = 1000 ms, \texttt{SERVO\_SETTLE\_MS} = 300 ms,
-   \texttt{PORTION\_GAP\_MS} = 200 ms \textendash{} \texttt{config.h}};
+\node[anchor=north west, align=left, font=\sffamily\footnotesize, text=ink,
+      text width=7.10cm] at (0.40,3.84)
+  {\texttt{finishFeed()}: at 0\textdegree{} (closed), measure distance.\\
+   Manual: \texttt{telemetry} then \texttt{ack};\\
+   Scheduled: \texttt{state} (\texttt{scheduled\_feed}) then \texttt{telemetry}.\\[2pt]
+   Cycle = 512 open + 1000 dwell + 512 close\\
+   + 300 settle = 2324 ms.\\
+   Extra portion adds \textbf{2524 ms} (2324 cycle + 200 gap).\\
+   \textbf{Total}$(n)=2324+(n-1)\cdot2524$ ms:\\
+   2 portions = \textbf{4848 ms}; 10 portions = \textbf{25040 ms}\\
+   ($<$ 30 s ack timeout).};
+
+\node[anchor=north west, align=left, font=\sffamily\footnotesize, text=ink,
+      text width=7.20cm] at (7.75,3.84)
+  {\textbf{28BYJ-48} 5 VDC, 4-phase unipolar 5-wire,\\
+   1:64 gearbox, 2048 full steps/rev;\\
+   ULN2003A/APG driver. IN1..IN4 on GPIO25/26/27/32;\\
+   full-step: 1100, 0110, 0011, 1001 (1 = energized).\\[2pt]
+   {\scriptsize
+   \texttt{STEPPER\_STEPS\_PER\_REV=2048}, \texttt{STEPPER\_OPEN\_STEPS=256},\\
+   \texttt{STEPPER\_OPEN\_DEG=45}, \texttt{STEPPER\_STEP\_MS=2} (2 ms/step),\\
+   \texttt{PORTION\_OPEN\_MS=1000}, \texttt{STEPPER\_SETTLE\_MS=300},\\
+   \texttt{PORTION\_GAP\_MS=200}.\\
+   256 full steps = 45\textdegree{} in 512 ms; dashed hold = coils\\
+   de-energized at target.}};
 
 \end{tikzpicture}
 \end{document}

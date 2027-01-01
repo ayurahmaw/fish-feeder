@@ -23,14 +23,15 @@ sequenceDiagram
   SC-->>CP: command_id and feed_log_id
   CP-->>OP: toast command sent
   B-->>ESP: command manual_feed portions 2
-  ESP->>ESP: guards pass, phase idle, servo ready, level above 0
+  ESP->>ESP: guards pass, phase idle, stepper ready, level above 0
   ESP->>ESP: feedStart portions 2
   loop once per portion
-    ESP->>ESP: servo open, open phase 1000 ms
-    ESP->>ESP: servo close, settle 300 ms, jobRemaining decrement
+    ESP->>ESP: stepper open 256 steps 45 deg, open travel 512 ms
+    ESP->>ESP: hold open 1000 ms, stepper close travel 512 ms
+    ESP->>ESP: settle 300 ms, jobRemaining decrement
     ESP->>ESP: gap 200 ms before the next portion
   end
-  ESP->>ESP: finishFeed, measure distance
+  ESP->>ESP: finishFeed, measure distance, total 2 portions 4848 ms
   ESP->>B: publish telemetry with post-feed level
   ESP->>B: publish ack result ok, message feeding 2 portions
   B-->>DB: worker handle_ack then apply_ack

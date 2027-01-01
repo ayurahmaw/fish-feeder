@@ -169,6 +169,9 @@ def handle_telemetry(device_code: str, payload: dict) -> None:
         payload, "tds_ppm", "tds", "ppm", low=0.0, high=1000.0
     )
     tds_mv = _water_value(payload, "tds_mv", "tdsMv")
+    water_temp_c = _water_value(
+        payload, "water_temp_c", "waterTempC", low=-5.0, high=70.0
+    )
 
     db.insert_telemetry(
         device_id=device["id"],
@@ -179,6 +182,7 @@ def handle_telemetry(device_code: str, payload: dict) -> None:
         ph_mv=ph_mv,
         tds_ppm=tds_ppm,
         tds_mv=tds_mv,
+        water_temp_c=water_temp_c,
     )
     db.touch_device(device["id"], True)
     db.resolve_notifications(device["id"], ["device_offline"])
@@ -188,7 +192,7 @@ def handle_telemetry(device_code: str, payload: dict) -> None:
     log(
         f"telemetry {device_code}: distance={_fmt(distance_cm)}cm "
         f"level={_fmt(feed_level_pct)}% ph={_fmt(ph)} tds={_fmt(tds_ppm)}ppm "
-        f"state={state or '-'}"
+        f"temp={_fmt(water_temp_c)}C state={state or '-'}"
     )
 
 

@@ -13,7 +13,14 @@
 
 namespace {
 
-enum FeedPhase : uint8_t { FEED_IDLE, FEED_OPEN, FEED_CLOSING, FEED_GAP };
+enum FeedPhase : uint8_t {
+  FEED_IDLE,
+  FEED_OPENING,
+  FEED_OPEN,
+  FEED_CLOSING,
+  FEED_SETTLE,
+  FEED_GAP
+};
 
 FeedPhase phase = FEED_IDLE;
 uint32_t phaseAt = 0;
@@ -35,6 +42,9 @@ bool phValid = false;
 float tdsPpm = -1;
 float tdsMv = -1;
 bool tdsValid = false;
+
+float waterTempCValue = -1;
+bool waterTempValid = false;
 
 // Kategori peringatan terakhir: 0 normal, 1 menipis, 2 habis.
 uint8_t feedWarnLevel = 0;
@@ -185,10 +195,24 @@ void measureTds() {
   tdsMv = r.mv;
   tdsValid = r.valid;
   if (r.valid) {
-    Serial.printf("[tds] %d mV -> %.1f ppm\n", (int)r.mv, r.ppm);
+    Serial.printf("[tds] %d mV -> %.1f ppm (suhu %.2f C)\n", (int)r.mv, r.ppm,
+                  hw::waterTempValid() ? hw::waterTempC() : NAN);
   } else {
     Serial.printf("[tds] tidak valid (%d mV) — cek VCC 3.3-5V/GND/AOUT\n",
                   (int)r.mv);
+  }
+}
+
+void tempTick() {
+  if (!hw::tempTick()) {
+    return;
+  }
+  waterTempValid = hw::waterTempValid();
+  waterTempCValue = waterTempValid ? hw::waterTempC() : -1.0f;
+  if (waterTempValid) {
+    Serial.printf("[temp] %.2f C\n", waterTempCValue);
+  } else {
+    Serial.println("[temp] DS18B20 tidak valid");
   }
 }
 
@@ -223,6 +247,8 @@ void publishTelemetry() {
   frame.tdsValid = tdsValid;
   frame.tdsPpm = tdsPpm;
   frame.tdsMv = tdsMv;
+  frame.waterTempValid = waterTempValid;
+  frame.waterTempC = waterTempCValue;
   proto::publishTelemetry(frame);
 }
 
@@ -235,7 +261,7 @@ void onMqttMessage(const char *topic, const uint8_t *payload, unsigned int len) 
 }
 
 bool feedStart(int portions, bool scheduled, const char *feedTime, const char *ackId) {
-  if (phase != FEED_IDLE || !hw::servoReady()) {
+  if (phase != FEED_IDLE || !hw::stepperReady()) {
     return false;
   }
 
@@ -249,8 +275,8 @@ bool feedStart(int portions, bool scheduled, const char *feedTime, const char *a
   strncpy(jobFeedTime, feedTime != nullptr ? feedTime : "", sizeof(jobFeedTime) - 1);
   jobFeedTime[sizeof(jobFeedTime) - 1] = '\0';
 
-  hw::servoOpen();
-  phase = FEED_OPEN;
+  hw::stepperOpen();
+  phase = FEED_OPENING;
   phaseAt = millis();
   Serial.printf("[feed] %d porsi (%s)\n", jobTotal, scheduled ? "jadwal" : "manual");
   return true;
@@ -258,7 +284,6 @@ bool feedStart(int portions, bool scheduled, const char *feedTime, const char *a
 
 void finishFeed() {
   phase = FEED_IDLE;
-  hw::servoClose();
   // Level baru berubah: riwayat median sebelum pakan sudah tidak relevan.
   hw::resetDistanceFilter();
   measureDistance();
@@ -284,15 +309,27 @@ void feedTick() {
   const uint32_t now = millis();
 
   switch (phase) {
+    case FEED_OPENING:
+      if (hw::stepperAtTarget()) {
+        phase = FEED_OPEN;
+        phaseAt = now;
+      }
+      break;
     case FEED_OPEN:
       if (now - phaseAt >= PORTION_OPEN_MS) {
-        hw::servoClose();
+        hw::stepperClose();
         phase = FEED_CLOSING;
         phaseAt = now;
       }
       break;
     case FEED_CLOSING:
-      if (now - phaseAt >= SERVO_SETTLE_MS) {
+      if (hw::stepperAtTarget()) {
+        phase = FEED_SETTLE;
+        phaseAt = now;
+      }
+      break;
+    case FEED_SETTLE:
+      if (now - phaseAt >= STEPPER_SETTLE_MS) {
         jobRemaining--;
         if (jobRemaining > 0) {
           phase = FEED_GAP;
@@ -304,8 +341,8 @@ void feedTick() {
       break;
     case FEED_GAP:
       if (now - phaseAt >= PORTION_GAP_MS) {
-        hw::servoOpen();
-        phase = FEED_OPEN;
+        hw::stepperOpen();
+        phase = FEED_OPENING;
         phaseAt = now;
       }
       break;
@@ -322,26 +359,26 @@ void commandTick() {
 }
 
 void handleCommand(const proto::Command &cmd) {
-  if (strcmp(cmd.type, "servo_test") == 0) {
-    if (cmd.angle != SERVO_CLOSED_DEG && cmd.angle != SERVO_OPEN_DEG) {
-      proto::ack(cmd.id, "error_bad_payload", "angle must be 0 or 90");
+  if (strcmp(cmd.type, "stepper_test") == 0) {
+    if (cmd.angle != 0 && cmd.angle != STEPPER_OPEN_DEG) {
+      proto::ack(cmd.id, "error_bad_payload", "angle must be 0 or 45");
       return;
     }
     if (phase != FEED_IDLE) {
       proto::ack(cmd.id, "error_busy", "feeding in progress");
       return;
     }
-    if (!hw::servoReady()) {
-      proto::ack(cmd.id, "error_servo", "servo not attached");
+    if (!hw::stepperReady()) {
+      proto::ack(cmd.id, "error_stepper", "stepper not ready");
       return;
     }
-    if (cmd.angle == SERVO_OPEN_DEG) {
-      hw::servoOpen();
+    if (cmd.angle == STEPPER_OPEN_DEG) {
+      hw::stepperOpen();
     } else {
-      hw::servoClose();
+      hw::stepperClose();
     }
-    Serial.printf("[servo] test ke %d derajat\n", cmd.angle);
-    proto::ack(cmd.id, "ok", String("servo ") + cmd.angle + " deg");
+    Serial.printf("[stepper] test ke %d derajat\n", cmd.angle);
+    proto::ack(cmd.id, "ok", String("stepper ") + cmd.angle + " deg");
     return;
   }
 
@@ -350,8 +387,8 @@ void handleCommand(const proto::Command &cmd) {
       proto::ack(cmd.id, "error_busy", "feeding in progress");
       return;
     }
-    if (!hw::servoReady()) {
-      proto::ack(cmd.id, "error_servo", "servo not attached");
+    if (!hw::stepperReady()) {
+      proto::ack(cmd.id, "error_stepper", "stepper not ready");
       return;
     }
     if (feedPct == 0) {
@@ -418,6 +455,9 @@ String stateSnapshotJson() {
     doc["tds_ppm"] = roundf(tdsPpm * 10.0f) / 10.0f;
     doc["tds_mv"] = (int)roundf(tdsMv);
   }
+  if (waterTempValid) {
+    doc["water_temp_c"] = roundf(waterTempCValue * 100.0f) / 100.0f;
+  }
   if (hw::clockValid()) {
     doc["rtc"] = hw::clockIso();
   }
@@ -437,9 +477,9 @@ void sensorTick() {
   if (now - lastSensorAt < SENSOR_INTERVAL_MS) {
     return;
   }
-  // Saat gate bergerak, arus servo menarik tegangan 5 V turun (belum ada
-  // kapasitor bypass), dan echo ultrasonik ikut kacau. Ukur hanya saat idle;
-  // finishFeed() tetap mengukur sekali setelah servo benar-benar diam.
+  // Saat gate bergerak, arus motor stepper menarik tegangan 5 V turun, dan
+  // echo ultrasonik ikut kacau. Ukur hanya saat idle; finishFeed() tetap
+  // mengukur sekali setelah motor benar-benar diam.
   if (phase != FEED_IDLE) {
     return;
   }
@@ -479,9 +519,9 @@ void scheduleTick() {
     if (phase != FEED_IDLE) {
       continue;  // retry next second, still inside the 60 s window
     }
-    if (!hw::servoReady()) {
+    if (!hw::stepperReady()) {
       proto::markFired(dateKey, i);
-      Serial.println("[sched] servo tidak terpasang — jadwal dilewati");
+      Serial.println("[sched] stepper tidak siap — jadwal dilewati");
       continue;
     }
     if (feedPct == 0) {
@@ -669,8 +709,10 @@ void loop() {
 
   commandTick();
   ntpTick();
+  hw::stepperTick();
   feedTick();
   sensorTick();
+  tempTick();
   phTick();
   tdsTick();
   scheduleTick();

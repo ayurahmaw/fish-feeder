@@ -1,7 +1,7 @@
 #include "hw.h"
 
-#include <ESP32Servo.h>
 #include <LiquidCrystal_I2C.h>
+#include <OneWire.h>
 #include <RTClib.h>
 #include <Wire.h>
 
@@ -11,8 +11,16 @@ namespace hw {
 
 namespace {
 
-Servo servo;
-bool servoAttached = false;
+const uint8_t STEPPER_PINS[4] = {PIN_STEPPER_IN1, PIN_STEPPER_IN2,
+                                 PIN_STEPPER_IN3, PIN_STEPPER_IN4};
+// Bit i = IN(i+1). Full-step dua koil: 1100, 0110, 0011, 1001.
+const uint8_t STEPPER_SEQ[4] = {0x03, 0x06, 0x0C, 0x09};
+bool stepperIsReady = false;
+int stepperPos = 0;
+int stepperTarget = 0;
+uint8_t stepperPhase = 0;
+bool stepperEnergized = false;
+uint32_t stepperLastStepMs = 0;
 
 RTC_DS3231 rtc;
 bool rtcPresent = false;
@@ -46,6 +54,17 @@ int phNext = 0;
 float tdsHistory[TDS_SAMPLES];
 int tdsStored = 0;
 int tdsNext = 0;
+
+// DS18B20 suhu air pada GPIO4 (1-Wire, pull-up eksternal ke 3V3).
+OneWire waterTempWire(PIN_WATER_TEMP);
+bool tempPresent = false;
+bool tempValidFlag = false;
+float tempC = -1.0f;
+uint8_t tempAddr[8] = {0};
+bool tempConverting = false;
+uint32_t tempRequestAt = 0;
+uint32_t tempConvertAt = 0;
+bool tempFailLogged = false;
 
 int64_t daysFromCivil(int y, unsigned m, unsigned d) {
   y -= m <= 2;
@@ -107,6 +126,8 @@ float readOnce() {
 
 // Kalibrasi tiga titik: segmen asam (B-A) untuk mV >= mV_A dan segmen basa
 // (C-A) untuk mV < mV_A. Titik A (pH 6,86) adalah batas kedua segmen.
+// DS18B20 mengoreksi kemiringan Nernst terhadap suhu kalibrasi (25 C) di
+// sekitar titik isopotensial pH 7; tanpa suhu valid, hasil kalibrasi mentah.
 float phFromMv(float mv) {
   const bool acidSide = mv >= PH_CAL_MV_A;
   const float spanMv =
@@ -116,31 +137,39 @@ float phFromMv(float mv) {
   }
   const float spanPh =
       acidSide ? PH_CAL_PH_A - PH_CAL_PH_B : PH_CAL_PH_C - PH_CAL_PH_A;
-  const float ph = PH_CAL_PH_A + (mv - PH_CAL_MV_A) * spanPh / spanMv;
+  float ph = PH_CAL_PH_A + (mv - PH_CAL_MV_A) * spanPh / spanMv;
+  if (tempValidFlag) {
+    const float ratio = (273.15f + PH_CAL_TEMP_C) / (273.15f + tempC);
+    ph = PH_ISO_PH + (ph - PH_ISO_PH) * ratio;
+  }
   if (ph < PH_VALID_MIN || ph > PH_VALID_MAX) {
     return -1.0f;
   }
   return ph;
 }
 
-// Formula pabrikan pada 25 C, tanpa kompensasi suhu:
+// Formula pabrikan pada 25 C:
 // V = mV/1000; raw = (133.42*V^3 - 255.86*V^2 + 857.39*V) * 0.5.
-// Kalibrasi 3 titik piecewise-linear raw -> ppm (TDS_CAL_* di config.h),
+// DS18B20 mengoreksi suhu: deviasi di atas titik nol (raw - A) diskalakan
+// dari suhu kalibrasi 27 C ke 25 C dengan koefisien 2%/C. Tanpa suhu valid,
+// raw dipakai apa adanya (perilaku kalibrasi 27 C).
+// Kalibrasi 2 titik linier raw -> ppm (TDS_CAL_* di config.h),
 // lalu hasil di-clamp ke rentang valid 0..1000 ppm.
 float tdsFromMv(float mv) {
   const float v = mv / 1000.0f;
   const float raw = (133.42f * v * v * v - 255.86f * v * v + 857.39f * v) * 0.5f;
-  const float slopeBC =
-      (TDS_CAL_PPM_C - TDS_CAL_PPM_B) / (TDS_CAL_RAW_C - TDS_CAL_RAW_B);
+  float rawScaled = raw;
+  if (tempValidFlag) {
+    const float calFactor = 1.0f + TDS_TEMP_COEFF * (TDS_TEMP_CAL_C - 25.0f);
+    const float nowFactor = 1.0f + TDS_TEMP_COEFF * (tempC - 25.0f);
+    rawScaled =
+        TDS_CAL_RAW_A + (raw - TDS_CAL_RAW_A) * calFactor / nowFactor;
+  }
+  const float slope = (TDS_CAL_PPM_B - TDS_CAL_PPM_A) /
+                      (TDS_CAL_RAW_B - TDS_CAL_RAW_A);
   float ppm = TDS_CAL_PPM_A;
-  if (raw >= TDS_CAL_RAW_C) {
-    ppm = TDS_CAL_PPM_C + (raw - TDS_CAL_RAW_C) * slopeBC;
-  } else if (raw >= TDS_CAL_RAW_B) {
-    ppm = TDS_CAL_PPM_B + (raw - TDS_CAL_RAW_B) * slopeBC;
-  } else if (raw > TDS_CAL_RAW_A) {
-    ppm = TDS_CAL_PPM_A + (raw - TDS_CAL_RAW_A) *
-                              (TDS_CAL_PPM_B - TDS_CAL_PPM_A) /
-                              (TDS_CAL_RAW_B - TDS_CAL_RAW_A);
+  if (rawScaled > TDS_CAL_RAW_A) {
+    ppm = TDS_CAL_PPM_A + (rawScaled - TDS_CAL_RAW_A) * slope;
   }
   if (ppm < TDS_VALID_MIN_PPM) {
     ppm = TDS_VALID_MIN_PPM;
@@ -163,10 +192,24 @@ void drawLine(uint8_t row, const String &text) {
   if (lcd == nullptr) {
     return;
   }
-  // Redraw every tick: an I2C glitch (servo current spike) corrupts the
+  // Redraw every tick: an I2C glitch (motor current spike) corrupts the
   // display until the next write, so the text must not be cached.
   lcd->setCursor(0, row);
   lcd->print(pad16(text));
+}
+
+void stepperWritePhase(uint8_t phase) {
+  const uint8_t mask = STEPPER_SEQ[phase % 4];
+  for (uint8_t i = 0; i < 4; i++) {
+    digitalWrite(STEPPER_PINS[i], (mask >> i) & 0x01);
+  }
+}
+
+void stepperRelease() {
+  for (uint8_t i = 0; i < 4; i++) {
+    digitalWrite(STEPPER_PINS[i], LOW);
+  }
+  stepperEnergized = false;
 }
 
 void detectI2c() {
@@ -199,19 +242,41 @@ void begin() {
   analogReadMilliVolts(PIN_TDS_ADC);
   Serial.printf("[tds] ADC siap di GPIO%d\n", PIN_TDS_ADC);
 
+  pinMode(PIN_WATER_TEMP, INPUT_PULLUP);
+  waterTempWire.reset_search();
+  if (waterTempWire.search(tempAddr) &&
+      OneWire::crc8(tempAddr, 7) == tempAddr[7]) {
+    tempPresent = true;
+    Serial.printf("[temp] DS18B20 siap di GPIO%d ROM:", PIN_WATER_TEMP);
+    for (uint8_t i = 0; i < 8; i++) {
+      Serial.printf(" %02X", tempAddr[i]);
+    }
+    Serial.println();
+    waterTempWire.reset();
+    waterTempWire.select(tempAddr);
+    waterTempWire.write(0x44);
+    tempConverting = true;
+    tempRequestAt = millis();
+    tempConvertAt = tempRequestAt;
+  } else {
+    Serial.printf("[temp] DS18B20 tidak terdeteksi di GPIO%d — kompensasi suhu nonaktif\n",
+                  PIN_WATER_TEMP);
+  }
+
   pinMode(PIN_TRIG, OUTPUT);
   pinMode(PIN_ECHO, INPUT);
   digitalWrite(PIN_TRIG, LOW);
 
-  servo.setPeriodHertz(50);
-  servo.attach(PIN_SERVO, SERVO_MIN_US, SERVO_MAX_US);
-  servoAttached = servo.attached();
-  if (servoAttached) {
-    servo.write(SERVO_CLOSED_DEG);
-    Serial.println("[servo] siap");
-  } else {
-    Serial.println("[servo] tidak terpasang");
+  for (uint8_t i = 0; i < 4; i++) {
+    pinMode(STEPPER_PINS[i], OUTPUT);
+    digitalWrite(STEPPER_PINS[i], LOW);
   }
+  stepperIsReady = true;
+  stepperPos = 0;
+  stepperTarget = 0;
+  stepperPhase = 0;
+  stepperEnergized = false;
+  Serial.println("[stepper] siap (IN1=GPIO25 IN2=GPIO26 IN3=GPIO27 IN4=GPIO32)");
 
   rtcPresent = rtc.begin();
   if (!rtcPresent) {
@@ -243,17 +308,56 @@ void begin() {
   }
 }
 
-bool servoReady() { return servoAttached; }
+bool stepperReady() { return stepperIsReady; }
 
-void servoOpen() {
-  if (servoAttached) {
-    servo.write(SERVO_OPEN_DEG);
+void stepperMoveTo(int targetSteps) {
+  if (targetSteps < 0) {
+    targetSteps = 0;
+  }
+  if (targetSteps > STEPPER_OPEN_STEPS) {
+    targetSteps = STEPPER_OPEN_STEPS;
+  }
+  const bool wasMoving = stepperPos != stepperTarget;
+  stepperTarget = targetSteps;
+  if (stepperPos == stepperTarget) {
+    stepperRelease();
+    return;
+  }
+  if (!wasMoving) {
+    // Langkah pertama jatuh 2 ms setelah perintah: 256 langkah = 512 ms.
+    stepperLastStepMs = millis();
   }
 }
 
-void servoClose() {
-  if (servoAttached) {
-    servo.write(SERVO_CLOSED_DEG);
+void stepperOpen() { stepperMoveTo(STEPPER_OPEN_STEPS); }
+
+void stepperClose() { stepperMoveTo(0); }
+
+bool stepperAtTarget() { return stepperPos == stepperTarget; }
+
+void stepperTick() {
+  if (!stepperIsReady || stepperPos == stepperTarget) {
+    if (stepperEnergized) {
+      stepperRelease();
+    }
+    return;
+  }
+  const uint32_t now = millis();
+  if (now - stepperLastStepMs < STEPPER_STEP_MS) {
+    return;
+  }
+  if (stepperTarget > stepperPos) {
+    stepperPos++;
+    stepperPhase = (stepperPhase + 1) & 0x03;
+  } else {
+    stepperPos--;
+    stepperPhase = (stepperPhase + 3) & 0x03;
+  }
+  stepperWritePhase(stepperPhase);
+  stepperEnergized = true;
+  stepperLastStepMs = now;
+  if (stepperPos == stepperTarget) {
+    stepperRelease();
   }
 }
 
@@ -403,6 +507,57 @@ void resetTdsFilter() {
   tdsNext = 0;
 }
 
+bool tempTick() {
+  if (!tempPresent) {
+    return false;
+  }
+  const uint32_t now = millis();
+  if (!tempConverting) {
+    if (now - tempRequestAt < WATER_TEMP_INTERVAL_MS) {
+      return false;
+    }
+    waterTempWire.reset();
+    waterTempWire.select(tempAddr);
+    waterTempWire.write(0x44);
+    tempConverting = true;
+    tempRequestAt = now;
+    tempConvertAt = now;
+    return false;
+  }
+  if (now - tempConvertAt < WATER_TEMP_CONVERSION_MS) {
+    return false;
+  }
+  waterTempWire.reset();
+  waterTempWire.select(tempAddr);
+  waterTempWire.write(0xBE);
+  uint8_t sp[9];
+  for (uint8_t i = 0; i < 9; i++) {
+    sp[i] = waterTempWire.read();
+  }
+  tempConverting = false;
+
+  const bool crcOk = OneWire::crc8(sp, 8) == sp[8];
+  const int16_t raw = static_cast<int16_t>((sp[1] << 8) | sp[0]);
+  const float value = raw / 16.0f;
+  if (crcOk && value >= WATER_TEMP_VALID_MIN_C &&
+      value <= WATER_TEMP_VALID_MAX_C) {
+    tempC = value;
+    tempValidFlag = true;
+    tempFailLogged = false;
+  } else {
+    tempValidFlag = false;
+    if (!tempFailLogged) {
+      Serial.printf("[temp] DS18B20 tidak valid (crc=%s raw=%d)\n",
+                    crcOk ? "ok" : "BAD", static_cast<int>(raw));
+      tempFailLogged = true;
+    }
+  }
+  return true;
+}
+
+bool waterTempValid() { return tempValidFlag; }
+float waterTempC() { return tempC; }
+
 bool clockValid() { return rtcReady || ramClockSet; }
 
 void clockNow(int &y, int &mo, int &d, int &h, int &mi, int &s) {
@@ -511,8 +666,8 @@ static const char *errorName(const DisplayData &data) {
   if (data.distanceCm < 0) {
     return "Sensor";
   }
-  if (!servoReady()) {
-    return "Servo";
+  if (!stepperReady()) {
+    return "Stepper";
   }
   if (!data.wifiOk) {
     return "WiFi";

@@ -17,8 +17,8 @@ sequenceDiagram
 
   alt ack carries an error result
     B-->>ESP: command manual_feed
-    ESP->>ESP: guard rejects, busy or servo not attached
-    ESP->>B: publish ack result error_busy
+    ESP->>ESP: guard rejects, busy or stepper not ready
+    ESP->>B: publish ack result error_busy or error_stepper
     B-->>DB: worker handle_ack, apply_ack with ok false
     DB->>DB: commands status failed, result_message stored
     DB->>DB: feeding_logs status failed

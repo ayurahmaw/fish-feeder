@@ -50,6 +50,7 @@ function waterReadings() {
     ph_mv: Math.round(1888 + (7.05 - ph) * 151),
     tds_ppm: tdsPpm,
     tds_mv: tdsMv,
+    water_temp_c: 27.5,
   };
 }
 

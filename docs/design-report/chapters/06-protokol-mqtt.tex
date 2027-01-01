@@ -131,7 +131,7 @@ penambahan field pada satu tipe tidak mengubah bentuk pesan tipe lain.
 Ada enam tipe perintah, dan setiap tipe memiliki urutan pemeriksaan yang tetap.
 Urutan itu bukan detail implementasi: ia menentukan kode hasil mana yang diterima
 pengguna ketika dua masalah terjadi sekaligus. Sebagai contoh, permintaan pakan
-saat gate masih bergerak selalu dijawab \code{error_busy}, bukan
+saat motor stepper masih bergerak selalu dijawab \code{error_busy}, bukan
 \code{error_low_level}, karena pemeriksaan kesibukan dilakukan lebih dahulu.
 \tabref{tab:06-command} memuat keenam tipe beserta payload, urutan penjagaan, dan
 hasil suksesnya.
@@ -145,12 +145,14 @@ hasil suksesnya.
 \toprule
 \textbf{Tipe} & \textbf{Payload} & \textbf{Penjagaan (berurutan)} & \textbf{Hasil sukses} \\
 \midrule
-\code{servo_test} & \code{angle} bernilai 0 atau 90 & Sudut selain 0 atau 90
-menghasilkan \code{error_bad_payload}; gate sibuk menghasilkan
-\code{error_busy}; servo tidak terpasang menghasilkan \code{error_servo}. &
-\code{ok} dengan pesan sudut yang dituju. \\
-\code{manual_feed} & \code{portions} 1 sampai 10 & Gate sibuk menghasilkan
-\code{error_busy}; servo tidak terpasang menghasilkan \code{error_servo}; level
+\code{stepper_test} & \code{angle} bernilai 0 atau 45 (0 tertutup, 45 terbuka) &
+Sudut selain 0 atau 45 menghasilkan \code{error_bad_payload}; motor stepper sibuk
+menghasilkan \code{error_busy}; motor stepper tidak siap menghasilkan
+\code{error_stepper}. & \code{ok} dengan pesan \code{stepper 0 deg} atau
+\code{stepper 45 deg}; ack dikirim setelah perintah diterima tanpa menunggu
+gerakan selesai. \\
+\code{manual_feed} & \code{portions} 1 sampai 10 & Motor stepper sibuk menghasilkan
+\code{error_busy}; motor stepper tidak siap menghasilkan \code{error_stepper}; level
 nol menghasilkan \code{error_low_level}. & \code{ok} setelah porsi terakhir
 selesai. \\
 \code{set_schedule} & Array jadwal aktif & Payload yang gagal di-parse
@@ -207,9 +209,10 @@ terjadi pada teks pesan yang disimpan untuk penelusuran.
 level sesudah diambil dari telemetri terakhir. \\
 \code{error_bad_payload} & Payload tidak sesuai kontrak & Perintah ditandai
 gagal; pesan perangkat disimpan pada kolom hasil. \\
-\code{error_busy} & Gate sedang menjalankan porsi lain & Ditandai gagal; pengguna
-dapat mengirim ulang setelah pemberian pakan sebelumnya selesai. \\
-\code{error_servo} & Servo tidak terpasang & Ditandai gagal dan memunculkan
+\code{error_busy} & Motor stepper sedang bergerak atau menjalankan porsi lain &
+Ditandai gagal; pengguna dapat mengirim ulang setelah pemberian pakan sebelumnya
+selesai. \\
+\code{error_stepper} & Motor stepper tidak siap & Ditandai gagal dan memunculkan
 notifikasi pemberian pakan gagal. \\
 \code{error_low_level} & Hopper terbaca kosong & Ditandai gagal dan
 memunculkan notifikasi pemberian pakan gagal. \\
@@ -230,9 +233,9 @@ masih berjalan, dan tidak ada perintah yang menggantung tanpa status.
 
 Kontrak ini tidak memiliki mekanisme idempotensi. Bila perangkat menerima
 perintah yang sama dua kali, misalnya karena pengiriman ulang setelah koneksi
-terputus, gate akan bergerak dua kali. Rancangan mengandalkan tiga hal untuk
+terputus, motor stepper akan bergerak dua kali. Rancangan mengandalkan tiga hal untuk
 membatasinya: QoS~1 hanya pada arah perintah, uuid per perintah yang dibuat baru
-setiap kali pengguna menekan tombol, dan penjagaan kesibukan pada gate yang
+setiap kali pengguna menekan tombol, dan penjagaan kesibukan pada motor stepper yang
 menolak perintah kedua selama porsi pertama masih berjalan. Ketiganya mengurangi
 kemungkinan, bukan menghilangkannya, dan keterbatasan ini dicatat pada
 \chapref{ch:09-catatan-asumsi}.

@@ -12,7 +12,10 @@ embedded MQTT broker.
 | `ArduinoJson` | Benoit Blanchon | **7.x** |
 | `RTClib` | Adafruit | 2.1+ |
 | `LiquidCrystal I2C` | Frank de Brabander | 1.1+ |
-| `ESP32Servo` | Kevin Harrington / John K. Bennett | 0.13+ |
+| `OneWire` | Paul Stoffregen | 2.3.8+ (DS18B20 suhu air di GPIO4) |
+
+No dedicated motor driver library is needed: the 28BYJ-48 is driven directly through the
+ULN2003A with four GPIO outputs.
 
 Board core: **esp32 by Espressif** (Boards Manager URL
 `https://espressif.github.io/arduino-esp32/package_esp32_index.json`), then select
@@ -22,9 +25,15 @@ Board core: **esp32 by Espressif** (Boards Manager URL
 
 | Module | Module pin | Goes to | Note |
 |---|---|---|---|
-| SG90 | signal (orange) | **GPIO 13** | |
-| SG90 | VCC (red) | **5 V** (`VIN` or external 5 V) | never 3.3 V; stall current ~700 mA |
-| SG90 | GND (brown) | GND | common ground |
+| ULN2003 driver | IN1 | **GPIO 25** | 3.3 V logic high accepted |
+| ULN2003 driver | IN2 | **GPIO 26** | |
+| ULN2003 driver | IN3 | **GPIO 27** | |
+| ULN2003 driver | IN4 | **GPIO 32** | |
+| ULN2003 driver (pin 8) | GND | GND | common ground |
+| ULN2003 driver (pin 9) | COM | **5 V motor rail** | COM to motor +5V |
+| ULN2003 driver | +5V | **external 5 V** (shared GND) | recommended; C4 100 nF across driver +5V/GND, C1 470–1000 µF bulk across motor +5V/GND near driver |
+| 28BYJ-48 | red (common +5V) | **5 V motor rail** | 5 VDC, 4-phase unipolar, 5-wire |
+| 28BYJ-48 | 4 coil leads | ULN2003 OUT1..OUT4 | gearbox 1:64, 2048 full steps/rev |
 | HC-SR04 | VCC | 5 V (`VIN`) | |
 | HC-SR04 | TRIG | **GPIO 5** | |
 | HC-SR04 | ECHO | **GPIO 18** | **5 V output → resistor divider required** |
@@ -40,26 +49,35 @@ Board core: **esp32 by Espressif** (Boards Manager URL
 | TDS SEN0244 | VCC | **3.3–5.5 V** (3.3 V pin or 5 V `VIN`) | module supports 3.3–5.5 V |
 | TDS SEN0244 | GND | GND | common ground |
 | TDS SEN0244 | AOUT | **GPIO 35** | 0–2.3 V output → **direct to the pin, no divider** |
+| DS18B20 water temp | VDD | **3V3** | never 5 V; GPIO4 is not 5 V tolerant |
+| DS18B20 water temp | GND | GND | common ground |
+| DS18B20 water temp | DQ | **GPIO 4** | 1-Wire; **R3 ∥ R4 = two 10 kΩ in parallel (5 kΩ) pull-up DQ → 3V3** |
 
 TDS wiring: `AOUT — GPIO 35` directly (ADC1_CH7). The `sensor TDS analog (SEN0244)` analog output
 is 0–2.3 V full scale (1000 ppm), inside the ESP32 ADC range, so the firmware uses the pin voltage
 as-is with no scaling. **Remove the old 10 kΩ / 20 kΩ divider** if it is still on the board — with
 it the pin voltage is too low and the TDS reading collapses. Spec reference for this module
 (DFRobot Gravity Analog TDS Sensor SEN0244): supply 3.3–5.5 V, analog output 0–2.3 V, range
-0–1000 ppm, accuracy ±10% F.S. at 25 °C, no temperature sensor.
+0–1000 ppm, accuracy ±10% F.S. at 25 °C, no temperature sensor. The DS18B20 on GPIO4
+supplies water temperature for pH/TDS compensation (see below); keep its VDD and pull-up on
+**3V3**, with the probe tip at the same depth as the TDS/pH probes.
 
 ECHO divider: `ECHO —[1 kΩ]—+— GPIO 18`, and `+ —[2 kΩ]— GND`. That drops 5 V to ~3.3 V.
 
-The pH board and the TDS module each need a **100 nF ceramic (MLCC, non-polar, ≥16 V, X7R)**
-bypass across VCC/GND, as close to the module as possible — two capacitors in this build.
-Tantalum/electrolytic capacitors are polarised and are only for **bulk** energy storage on the
-servo rail (470–1000 µF here), never a substitute for the 100 nF bypass. Route AOUT away from the
-servo wires and keep it short. GPIO 34/35 are input-only and ADC1-only, which is exactly what the
-probes need.
+GPIO 13 is unused/free.
 
-Powering the servo from `VIN` works when the board is on USB, but a moving SG90 can brown out the
-ESP32. For a stable prototype use a separate 5 V supply with a shared ground and a 470–1000 µF
-capacitor across the servo's VCC/GND.
+The pH board and the TDS module each need a **100 nF ceramic (MLCC, non-polar, ≥16 V, X7R)**
+bypass across VCC/GND, as close to the module as possible — **C2** at the pH board and **C3** at
+the TDS module in this build. Tantalum/electrolytic capacitors are polarised and are only for
+**bulk** energy storage on the motor/driver 5 V rail (**C1**, 470–1000 µF across motor +5V/GND
+near the ULN2003 driver), never a substitute for the 100 nF bypass. The ULN2003 driver also gets
+**C4** 100 nF across its +5V/GND right at the board. Route AOUT away from motor/driver leads and
+keep it short. GPIO 34/35 are input-only and ADC1-only, which is exactly what the probes need.
+
+Powering the 28BYJ-48/ULN2003 from `VIN` works when the board is on USB, but a moving stepper can
+brown out the ESP32. For a stable prototype use a separate 5 V supply with a shared ground, C1
+470–1000 µF bulk across the motor +5V/GND near the driver, and C4 100 nF across the driver
++5V/GND.
 
 ## Configure
 
@@ -130,8 +148,9 @@ sqlite3 dashboard/feeder.db \
 1. Open `esp32_feeder.ino` in the Arduino IDE (the whole folder is the sketch).
 2. Select the board and the serial port.
 3. **Verify**, then **Upload** (hold `BOOT` if it never syncs, tap `EN` to run).
-4. Serial monitor at **115200**: look for `[i2c]`, `[servo]`, `[rtc]`, `[lcd]`,
-   `[tds] ADC siap di GPIO35`, then `[wifi] hasil scan` → `[mqtt] tersambung, birth online`.
+4. Serial monitor at **115200**: look for `[i2c]`, `[stepper] siap (IN1=GPIO25 IN2=GPIO26
+   IN3=GPIO27 IN4=GPIO32)`, `[rtc]`, `[lcd]`, `[tds] ADC siap di GPIO35`, then
+   `[wifi] hasil scan` → `[mqtt] tersambung, birth online`.
 
 On this board the CH340 bridge does **not** hold 921600 baud: set **Tools → Upload Speed →
 115200**. Sync also fails intermittently (`No serial data received`, `termios error`) — just hit
@@ -178,34 +197,43 @@ milivolts by piecewise-linear interpolation with buffer A as the segment boundar
 - `mV >= PH_CAL_MV_A`: pH = pH_A + (mV - mV_A) * (pH_B - pH_A) / (mV_B - mV_A)
 - `mV < PH_CAL_MV_A`:  pH = pH_A + (mV - mV_A) * (pH_C - pH_A) / (mV_C - mV_A)
 
+The result is then Nernst-compensated with the DS18B20 water temperature toward the 25 °C
+calibration temperature around pH 7 (`PH_CAL_TEMP_C`, `PH_ISO_PH`).
+
 That gives -136.49 mV/pH on the 4.00-6.85 segment and -188.84 mV/pH on the 6.85-9.09 segment.
 Readings outside the three buffers are extrapolated along the nearest segment.
 
 Readings below 100 mV or above 3200 mV are treated as a disconnected probe/wiring fault; the
-firmware then omits `ph`/`ph_mv` instead of publishing a bogus value. No temperature measurement
-or compensation is performed.
+firmware then omits `ph`/`ph_mv` instead of publishing a bogus value. When the DS18B20 reading is
+valid, the pH result is compensation-corrected for the Nernst slope around the isopotential
+point (calibration assumed at 25 °C):
+`ph = 7 + (ph_raw - 7) * (273.15 + PH_CAL_TEMP_C) / (273.15 + T)`
+(`PH_CAL_TEMP_C = 25.0`). If the DS18B20 is missing/invalid, the raw calibration result is used
+unchanged. The DS18B20 is sampled every 3 s on GPIO4 (1-Wire, 800 ms conversion, non-blocking);
+each new reading prints `[temp] 27.81 C`.
 
 **TDS** — the DFRobot Gravity Analog TDS Sensor (`SEN0244`) is sampled every 3 s on
 **GPIO 35** (ADC1_CH7), AOUT connected directly (no divider, no scaling). Each sample is printed as
-`[tds] 1000 mV -> 436.3 ppm`; the published value is the median of the last 5 samples (15 s
-smoothing). Conversion at 25 °C with V = mV / 1000:
+`[tds] 1055 mV -> 500.0 ppm (suhu 27.00 C)`; the published value is the median of the last 5
+samples (15 s smoothing). Conversion at 25 °C with V = mV / 1000:
 
 ```
 raw = (133.42*V^3 - 255.86*V^2 + 857.39*V) * 0.5
 ```
 
-`raw` is mapped to ppm piecewise-linearly through three calibrated points
-(raw → ppm): 58.486 → 0.0 (aquades, 142.00 mV); 323.667507 → 353.0 (nominal
-359 ppm solution, 880.07 mV; recalibrated 16:40 against TDS meter 353 ppm);
-393.600837 → 486.0 (nominal 500 ppm solution, 1069.07 mV; recalibrated 17:06
-against TDS meter 486 ppm). The same 500 ppm solution remains valid (earlier
-meter readings 465–487 ppm). The old B point 338.004 → 351.14 (919.83 mV) and old
-C point 377.474597 → 480.444 (1026.67 mV) were superseded and are
-historical/pre-recalibration data. Below the first point the output is 0; above
-the last point the B–C segment is extrapolated (slope 1.901811 ppm/raw).
+`raw` is mapped to ppm through two calibrated points (raw → ppm): 58.486 → 0.0
+(aquades, 142.00 mV) and 388.218 → 500.0 (nominal 500 ppm standard, 1055 mV,
+measured 01-01-2027 at 27 °C, steady median 1054–1060 mV). The handheld TDS
+meter is not used as the reference: its reading changed whenever the battery
+was re-plugged. Below the first point the output is 0; above the second point
+the same slope is extrapolated (1.516385 ppm/raw).
 
-`ppm` is clamped to `TDS_VALID_MIN_PPM`–`TDS_VALID_MAX_PPM` (0–1000 ppm). No temperature
-compensation is performed: the firmware assumes 25 °C. The constants live in `config.h`:
+`ppm` is clamped to `TDS_VALID_MIN_PPM`–`TDS_VALID_MAX_PPM` (0–1000 ppm). With a valid DS18B20
+reading, the deviation above the zero anchor `(raw - TDS_CAL_RAW_A)` is scaled from the 27 °C
+calibration point to the measured temperature using the 2%/°C coefficient
+(`TDS_TEMP_COEFF = 0.02`, `TDS_TEMP_CAL_C = 27.0`) before the linear map; without a valid
+temperature the raw value is used unchanged (old 27 °C behaviour). The constants live in
+`config.h`:
 
 ```c
 #define PIN_TDS_ADC 35
@@ -215,12 +243,10 @@ compensation is performed: the firmware assumes 25 °C. The constants live in `c
 #define TDS_ADC_MAX_MV 2300
 #define TDS_VALID_MIN_PPM 0.0f
 #define TDS_VALID_MAX_PPM 1000.0f
-#define TDS_CAL_RAW_A 58.486f    // 142.00 mV  -> TDS_CAL_PPM_A
+#define TDS_CAL_RAW_A 58.486f    // 142.00 mV  -> TDS_CAL_PPM_A (aquades)
 #define TDS_CAL_PPM_A 0.0f
-#define TDS_CAL_RAW_B 323.667507f   // 880.07 mV  -> TDS_CAL_PPM_B
-#define TDS_CAL_PPM_B 353.0f
-#define TDS_CAL_RAW_C 393.600837f   // 1069.07 mV  -> TDS_CAL_PPM_C
-#define TDS_CAL_PPM_C 486.0f
+#define TDS_CAL_RAW_B 388.218f   // 1055 mV    -> TDS_CAL_PPM_B (500 ppm, 27 C)
+#define TDS_CAL_PPM_B 500.0f
 ```
 
 Pin voltages outside `TDS_ADC_MIN_MV`–`TDS_ADC_MAX_MV` (80–2300 mV) are treated as a missing
@@ -229,34 +255,15 @@ invalid with ppm -1; the firmware then prints
 `[tds] tidak valid (<mV> mV) — cek VCC 3.3-5V/GND/AOUT` and omits `tds_ppm`/`tds_mv` from
 telemetry. The 80 mV lower bound rejects floating/disconnected 0 mV inputs while aquades
 142 mV remains valid; the 2300 mV upper bound is the 2.3 V AOUT maximum.
-`TDS_CAL_RAW_A/B/C` and `TDS_CAL_PPM_A/B/C` are the three-point
-piecewise-linear calibration (30-12-2026; B recalibrated 16:40, C recalibrated
-17:06) between the 25 °C polynomial raw value and the reference ppm.
+`TDS_CAL_RAW_A/B` and `TDS_CAL_PPM_A/B` are the two-point linear calibration
+(01-01-2027) between the 25 °C polynomial raw value and nominal buffer ppm.
+Pre-2027 calibration points anchored to the handheld meter (353/486 ppm) are
+superseded; the meter was discarded as a reference because its readings changed
+on battery re-plug.
 
-Validation status (30-12-2026): B was recalibrated at 16:40 (15 readings at
-880.07 mV, SD 0.96 mV), then post-flash validation 16:42:11–16:42:38 gave 10
-readings 353.8/353.8/351.5/350.1/351.5/351.5/351.5/353.0/353.0/352.5 ppm, mean
-352.22 ppm against TDS meter 353 ppm, SD 1.20, mean signed error -0.78 ppm
-(-0.221%), MAE 0.312%, maximum error 0.822% (passes 5%). C was recalibrated at
-17:06 against TDS meter 486 ppm on the same nominal 500 ppm solution (still
-valid; earlier meter readings 465–487 ppm), then post-flash validation
-17:09:13–17:09:40 gave 10 readings
-486.0/485.2/484.5/485.2/483.0/483.0/484.5/484.5/481.6/481.6 ppm, mean 483.91 ppm
-against 486 ppm, SD 1.53, mean signed error -2.09 ppm (-0.430%), MAE 0.430%,
-maximum error 0.905% (passes 5%). Aquades remains 142 mV → 0.0 ppm. The 500 ppm
-windows at 15:54 (1024.08 mV) and 16:22 (1013.90 mV), the static 359 ppm points at
-14:49/15:10, and the live 500 ppm 15:43 capture with the old C point were measured
-before the B/C recalibrations and are historical/pre-recalibration data. The
-historical 14:06 500 ppm pair (971.33 mV / 480.60 ppm) now predicts 416.09 ppm
-(-13.42%) and remains an unresolved conflict; a fresh 500 ppm capture at
-controlled temperature is required. The historical 1000.46 mV / 458 ppm pair now
-predicts 436.64 ppm (-4.66%). Solution temperature at the active points was not
-recorded; no compensation is applied. Remaining validation at 0/100/250/500 ppm
-has not been completed; this is not a final multi-point validation. Consistency
-audit 2026-12-30: active calibration constants are left unchanged; the live 359 ppm
-reading 1013 mV → 445.7 ppm against reference 353 ppm (+26.26%) cannot be fixed by
-static recalibration; temperature/probe/reference verification is still pending and
-the sensor is not yet demonstrated consistent/validated.
+Validation status (01-01-2027): aquades 142 mV → 0 ppm; nominal 500 ppm standard
+at 27 °C → steady 1054–1060 mV, mapped to 500 ppm. Single nominal point only;
+multi-point validation and temperature compensation are not done.
 
 **Publishes**
 
@@ -267,8 +274,8 @@ the sensor is not yet demonstrated consistent/validated.
 | `feeder/<device-id>/ack` | `{"command_id","result","message","ts"}` — one for **every** command |
 | `feeder/<device-id>/state` | `{"event":"scheduled_feed","portions","feed_time","distance_cm","ts"}` after a local scheduled feed; `{"event":"boot","device","reset_reason","ts"}` once per boot after MQTT connects (non-retained; `ts` only when the clock is valid) |
 
-Example TDS fields: `"tds_ppm": 436.3, "tds_mv": 1000` (1000 mV → raw 367.475 → 436.31 ppm
-on segment B–C, slope 1.901811 ppm/raw; raw 367.647 belongs to 1000.46 mV → 436.64 ppm).
+Example TDS fields: `"tds_ppm": 468.5, "tds_mv": 1000` (1000 mV → raw 367.475 → 468.5 ppm
+on the two-point linear calibration, slope 1.516385 ppm/raw).
 
 **Subscribes** `feeder/<device-id>/command` and ignores everything else (the embedded broker can
 deliver retained messages of other topics).
@@ -277,15 +284,21 @@ deliver retained messages of other topics).
 
 | `type` | Behaviour | ack |
 |---|---|---|
-| `manual_feed` | queues `portions` (1–10) on the servo gate | after the last portion: `ok`, `error_busy`, `error_servo`, `error_low_level` |
-| `servo_test` | drives the gate to `payload.angle` (only `0` or `90`; a wiring/mechanics check, not gated by the hopper level) | `ok` / `error_bad_payload` / `error_busy` / `error_servo` |
+| `manual_feed` | queues `portions` (1–10) on the stepper gate | after the last portion: `ok`, `error_busy`, `error_stepper`, `error_low_level` |
+| `stepper_test` | moves the gate to `payload.angle` (only `0` or `45`; a wiring/mechanics check, not gated by the hopper level) | `ok` / `error_bad_payload` / `error_busy` / `error_stepper` |
 | `set_schedule` | stores up to 8 schedules in NVS, replaces the previous set | `ok` / `error_bad_payload` |
 | `set_threshold` | stores `threshold_pct` in NVS | `ok` / `error_bad_payload` |
 | `set_rtc` | local wall-clock `YYYY-MM-DDTHH:MM:SS` → DS3231 (falls back to a RAM clock) | `ok` |
 | `get_state` | compact JSON snapshot in `message` (includes `reset_reason`) | `ok` |
 
-A **portion** = open the gate (`PORTION_OPEN_MS`), close it, settle (`SERVO_SETTLE_MS`), then wait
-`PORTION_GAP_MS` before the next portion. Tune in `config.h`.
+The 28BYJ-48 uses the full-step two-coil sequence IN1..IN4 = `1100`, `0110`, `0011`, `1001`;
+256 steps (`STEPPER_OPEN_STEPS`) at 2 ms/step (`STEPPER_STEP_MS`) open 45°
+(`STEPPER_OPEN_DEG`) = 512 ms travel; closing is the reverse 512 ms. The step counter counts
+2048 full steps/rev (`STEPPER_STEPS_PER_REV`, internal 1:64 gearbox). A **portion** = open
+(512 ms), dwell open (`PORTION_OPEN_MS` = 1000 ms), close (512 ms), settle
+(`STEPPER_SETTLE_MS` = 300 ms), then wait `PORTION_GAP_MS` = 200 ms before the next portion.
+One portion cycle = 2324 ms; 2 portions = 4848 ms; 10 portions = 25040 ms, under the 30 s ack
+timeout. Tune in `config.h`.
 
 Schedules run **on the device**: once the RTC is valid, each stored `feed_time` fires within the
 first 60 seconds of its minute, at most once per calendar day (tracked in NVS), and is skipped when
@@ -294,9 +307,10 @@ dashboard History tab records it as *Terjadwal*.
 
 ### pH calibration workflow (three buffers: 4.01, 6.86, 9.18)
 
-Use fresh pH 4.01, 6.86 and 9.18 buffer solutions at room temperature (~25 °C; the firmware has
-no temperature compensation). Three clean cups, distilled water for rinsing, and a lint-free
-tissue are enough. Calibrate before settling on the final probe or when readings drift.
+Use fresh pH 4.01, 6.86 and 9.18 buffer solutions at room temperature (~25 °C; the firmware
+compensates Nernst slope with the DS18B20 using `PH_CAL_TEMP_C = 25.0` as calibration
+temperature). Three clean cups, distilled water for rinsing, and a lint-free tissue are enough.
+Calibrate before settling on the final probe or when readings drift.
 
 1. Wire the board per the table above; power it from 5 V with a common ground. With a probe in
    a pH 7-ish buffer, a multimeter on AOUT should read about 2.5 V.
@@ -325,18 +339,19 @@ tissue are enough. Calibrate before settling on the final probe or when readings
    AOUT reads between 0 and 2.3 V.
 2. Flash and confirm `[tds] ADC siap di GPIO35`, then watch `[tds] <mV> mV -> <ppm> ppm` every
    3 s. The printed mV is the GPIO 35 pin voltage (no scaling); ppm is one decimal.
-3. Prepare three reference solutions (for example aquades 0 ppm, 359 ppm and 500 ppm
-   calibration solutions), immerse the probe, hold at a fixed temperature, wait for the
-   printed mV/ppm to stabilize and record about ten lines per solution together with the
-   TDS meter reading (average several meter readings).
-4. Convert each recorded mV to `raw` with the polynomial above and put the three (raw, ppm)
-   pairs into `TDS_CAL_RAW_A/B/C` and `TDS_CAL_PPM_A/B/C` in `config.h`, then reflash.
+3. Prepare reference solutions (aquades 0 ppm and a nominal calibration standard such as
+   500 ppm), immerse the probe, wait for the printed mV/ppm and `[temp]` to stabilize and
+   record about ten lines per solution. Do not use a handheld TDS meter as the reference;
+   use the nominal buffer value and record solution temperature.
+4. Convert each recorded mV to `raw` with the polynomial above and put the two (raw, ppm)
+   pairs into `TDS_CAL_RAW_A/B` and `TDS_CAL_PPM_A/B` in `config.h`; record the anchor
+   temperature in `TDS_TEMP_CAL_C` (currently 27.0 °C) and reflash.
 5. Verify at 0/100/250/500 ppm against the `TDS` test sheet: pass limits are average error
    ≤ 5% and maximum absolute error ≤ 100 ppm (0 ppm judged by absolute error); the response
    target is 500 ppm ± 50 ppm over 120 s, and 10 consecutive readings must be stable. Record the
    reference solution and its temperature in the sheet.
-6. There is **no temperature compensation** — the firmware assumes 25 °C, so calibrate at a
-   fixed temperature and re-check the calibration points if the operating temperature changes.
+6. Temperature compensation requires a valid DS18B20 reading (`[temp]` prints on GPIO4); if the
+   sensor is missing or invalid the firmware falls back to the raw calibration at `TDS_TEMP_CAL_C`.
    Keep the probe electrodes clean and free of air bubbles; both shift the reading without
    changing the calibration.
 
@@ -393,7 +408,7 @@ sensors one at a time and reboot to pick them up.
 | Missing | Effect |
 |---|---|
 | HC-SR04 | no `distance_cm`; dashboard level stays unknown; `manual_feed` is allowed (no low-level guard) |
-| SG90 | `manual_feed` → `error_servo`; schedules skipped and marked fired for the day |
+| 28BYJ-48 + ULN2003 | no electrical detection; firmware treats the stepper as ready after boot, so `manual_feed` and schedules still run (a disconnected motor simply does not move) |
 | DS3231 | `set_rtc` still works but the clock dies on reboot; schedules run only after a `set_rtc` |
 | pH V2 | no `ph`/`ph_mv` in telemetry (voltage outside 100–3200 mV); everything else works |
 | TDS | no `tds_ppm`/`tds_mv` (pin outside 80–2300 mV, median history reset, invalid ppm -1); everything else works |
@@ -409,15 +424,19 @@ sensors one at a time and reboot to pick them up.
 | Commands stay `sent` then `timeout` | firmware not subscribed, or the ack was dropped — check serial `[ack]` lines |
 | Distance always invalid | ECHO not divided down / TRIG-ECHO swapped / sensor on 3.3 V |
 | Distance jumps between two stable values ~1.3 cm apart | ECHO is 5 V with no divider, which is out of spec for a 3.3 V pin and makes the edge timing unstable; fit a divider (1 kΩ + 2 kΩ) and recalibrate |
-| Readings drift while the gate moves | servo current spike with no bypass capacitor; measure only while idle (firmware skips `sensorTick` during a feed), fit the 470–1000 µF bulk on the servo rail, and fit the 100 nF bypass at each analog module |
-| ESP32 reboots when the servo moves | servo on 3.3 V or weak 5 V — use an external supply with a shared ground |
+| Readings drift while the gate moves | motor current spike with no bypass capacitor; measure only while idle (firmware skips `sensorTick` during a feed), fit the C1 470–1000 µF bulk across motor +5V/GND near the driver and the C2/C3 100 nF bypass at each analog module (plus C4 100 nF at the driver) |
+| ESP32 reboots when the stepper moves | motor/driver on a weak 5 V rail or missing bulk capacitance — use an external 5 V supply with a shared ground, C1 470–1000 µF across motor +5V/GND, and C4 100 nF at the driver |
 | LCD blank | backlight pot on the PCF8574 backpack, wrong address (scan prints it), or SDA/SCL swapped |
 | Clock resets on power loss | DS3231 backup cell missing or dead (CR2032) |
 | `[ph] ... 0 mV` or always invalid | pH board not powered, AOUT on the wrong pin, or no common ground |
 | pH stuck at ~7.00 after calibration | `PH_CAL_MV_A/B/C` still at the nominal defaults — measure the buffers and reflash |
-| pH jumps while the servo moves | 5 V rail dips; fit the 100 nF ceramic at the pH board, keep AOUT away from servo wiring, or power the servo separately |
+| pH jumps while the stepper moves | 5 V rail dips; fit the C2 100 nF ceramic at the pH board, C4 100 nF at the ULN2003, keep AOUT away from motor/driver wiring, or power the motor from a separate 5 V supply with common ground |
 | pH drifts over hours | probe contaminated or stored dry; rinse and keep the tip in KCl storage solution |
 | `[tds] ... 0 mV` or always invalid | sensor not powered (needs 3.3–5.5 V), AOUT on the wrong pin, no common ground, or the old 10 kΩ / 20 kΩ divider still fitted (remove it) |
 | TDS reads a constant 0 ppm or far too low | old 10 kΩ / 20 kΩ divider still on AOUT (remove it), `TDS_CAL_*` calibration points wrong, or VCC/GND/AOUT swapped — check with a multimeter: AOUT must read 0–2.3 V at GPIO 35 |
-| TDS jumps when the servo moves | supply rail dips; fit the 100 nF ceramic at the module, keep AOUT wiring away from servo leads, and power the servo separately |
-| TDS drifts over hours | probe electrodes fouled or air bubbles; clean and rinse the probe, re-check calibration — no temperature compensation is done (25 °C assumed), so a temperature change also shifts the reading |
+| TDS jumps when the stepper moves | supply rail dips; fit the C3 100 nF ceramic at the module, C4 100 nF at the ULN2003, keep AOUT wiring away from motor leads, and power the motor separately with common ground |
+| 28BYJ-48 does not move or only vibrates | check IN1..IN4 to GPIO 25/26/27/32, ULN2003 pin 8 GND common, pin 9 COM to motor +5V, motor red to +5V, motor coils to OUT1..OUT4, and 3.3 V logic high is accepted |
+| Stepper moves wrong direction or angle | 45° open = 256 full steps at 2 ms/step = 512 ms; check `STEPPER_OPEN_STEPS`, `STEPPER_OPEN_DEG`, `STEPPER_STEP_MS`, and the sequence `1100`, `0110`, `0011`, `1001` |
+| `stepper_test` acks `error_stepper` | stepper outputs not initialized (no electrical detection; reboot and check the `[stepper] siap ...` boot line) |
+| TDS drifts over hours | probe electrodes fouled or air bubbles; clean and rinse the probe, re-check calibration — check `[temp]` on GPIO4 is valid (compensation falls back to raw if DS18B20 is missing/invalid) |
+| `[temp] DS18B20 tidak terdeteksi` | check VDD=3V3 (not 5 V), GND, DQ=GPIO4, and R3 ∥ R4 = two 10 kΩ parallel (5 kΩ) pull-up from DQ to 3V3 |

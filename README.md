@@ -18,7 +18,9 @@ and monitoring, running entirely in one Python process before the real ESP32 fir
   SQLite database, and the Streamlit monitoring/control UI.
 - **`firmware/esp32_feeder/`** — Arduino IDE sketch for the real device: HC-SR04 level sensing,
   pH probe (GPIO34) and sensor TDS analog (SEN0244) on GPIO35 (AOUT 0–2.3 V direct, no divider),
-  SG90 gate, DS3231 clock, LCD1602 status display, local schedules, full ACK coverage.
+  DS18B20 water temperature on GPIO4, 28BYJ-48 5 VDC stepper (4-phase unipolar, 2048 full steps/rev)
+  via ULN2003A Darlington driver on GPIO25/26/27/32 (IN1–IN4; external 5 V motor rail with common
+  GND and 470–1000 µF bulk cap), DS3231 clock, LCD1602 status display, local schedules, full ACK coverage.
 - **`sim.js`** — stands in for the ESP32: stable client id, birth/LWT, periodic telemetry
   (feed level + drifting pH/TDS), feed-level tracking, manual-feed acks.
 - **`database/`** — SQLite schema + example queries.
@@ -36,9 +38,9 @@ seeded `feeder01`.
 
 ```
 feeder/<device>/state       device → platform  device-initiated events (scheduled_feed, boot)
-feeder/<device>/telemetry   device → platform  periodic status ticks (feed level, pH, TDS)
+feeder/<device>/telemetry   device → platform  periodic status ticks (feed level, pH, TDS, water temp)
 feeder/<device>/status      LWT: online/offline (retained)
-feeder/<device>/command     platform → device  all commands (manual feed, set schedule, sync RTC)
+feeder/<device>/command     platform → device  all commands (manual feed, stepper test, schedule, threshold, RTC, state)
 feeder/<device>/ack         device → platform  command acknowledgement
 ```
 
@@ -48,10 +50,11 @@ scheduled feeds reach the History tab. It also publishes one non-retained `boot`
 `reset_reason` on the first MQTT connection after each boot and includes the same value in the
 `get_state` snapshot; a hung `loop()` is reset by the ESP-IDF task watchdog after 30 s
 (see `CONTEXT.md` §10.6).
-Telemetry carries `ph`/`ph_mv` and `tds_ppm`/`tds_mv` (e.g. `"tds_ppm": 367.5, "tds_mv": 1000`),
-omitted when the reading is invalid; the TDS alert threshold is `devices.tds_max_ppm` (default
-500 ppm, alert type `tds_high`) and is evaluated platform-side only.
-Command types: `manual_feed`, `set_schedule`, `set_threshold`, `set_rtc`, `get_state`.
+Telemetry carries `ph`/`ph_mv`, `tds_ppm`/`tds_mv`, and `water_temp_c` (e.g. `"tds_ppm": 367.5,
+"tds_mv": 1000`), omitted when the reading is invalid; the TDS alert threshold is
+`devices.tds_max_ppm` (default 500 ppm, alert type `tds_high`) and is evaluated platform-side only.
+Command types: `manual_feed`, `set_schedule`, `set_threshold`, `set_rtc`, `get_state`, `stepper_test`
+(`{"angle": 0}` closed or `{"angle": 45}` open).
 See `CONTEXT.md` §10 for the full contract.
 
 ## Quick start
@@ -72,6 +75,7 @@ Send a command from the CLI:
 ```bash
 cd dashboard
 pipenv run python cli.py manual_feed feeder01 '{"portions":2}'
+pipenv run python cli.py stepper_test feeder01 '{"angle":45}'   # 0 closed, 45 open
 ```
 
 Inspect the database directly (plain file, no server):
@@ -165,7 +169,7 @@ committed — no build folder to reproduce before you can see a picture.
 | Figure | Where |
 |---|---|
 | Hardware block diagram, schematic/wiring, pin assignment | `assets/tikz/` (Bab 3) |
-| Firmware: complete flow, gate state machine, timing, MQTT lifecycle, scheduled feed | `assets/tikz/fw-flow-overview.tex` + `assets/diagrams/src/fw-*` (Bab 4) |
+| Firmware: complete flow, stepper feed state machine, timing, MQTT lifecycle, scheduled feed | `assets/tikz/fw-flow-overview.tex` + `assets/diagrams/src/fw-*` (Bab 4) |
 | Website: page flow, bootstrap, command lifecycle, 6 sequences, broker choice | `assets/diagrams/src/web-*` (Bab 5) |
 | Database: ER diagram + relational schema with PK/FK | `assets/diagrams/src/db-er.mmd` + `assets/tikz/db-relational-schema.tex` (Bab 7) |
 | End-to-end: topology and full sequence | `assets/diagrams/src/e2e-*` (Bab 2, 8) |

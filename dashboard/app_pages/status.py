@@ -36,6 +36,7 @@ def render() -> None:
 
     ph = status.get("ph")
     tds_ppm = status.get("tds_ppm")
+    water_temp_c = status.get("water_temp_c")
     ph_min = status.get("ph_min") or 0
     ph_max = status.get("ph_max") or 14
     tds_max = status.get("tds_max_ppm") or 0
@@ -96,7 +97,7 @@ def render() -> None:
                 "settings_input_component",
                 t("device_state"),
                 state_label(status["state"]),
-                t("servo_ready"),
+                t("stepper_ready"),
             )
         with second:
             ui.metric_card(
@@ -116,7 +117,7 @@ def render() -> None:
 
     with st.container(border=True, key="card_water"):
         st.caption(t("water_quality"))
-        ph_col, tds_col = st.columns(2)
+        ph_col, tds_col, temp_col = st.columns(3)
         with ph_col:
             st.metric(t("ph"), ui.fmt_ph(ph), icon=":material/science:")
             if ph is None:
@@ -145,6 +146,17 @@ def render() -> None:
                 ui.badge(alert_label("tds_high"), "warning")
             else:
                 ui.badge(t("tds_normal"), "healthy")
+        with temp_col:
+            st.metric(
+                t("water_temp"),
+                f"{ui.num(water_temp_c, 2)} °C" if water_temp_c is not None else "—",
+                icon=":material/thermostat:",
+            )
+            st.caption(
+                t("water_temp_source")
+                if water_temp_c is not None
+                else t("sensor_no_data")
+            )
 
     schedule_col, activity_col = st.columns(2)
     with schedule_col:

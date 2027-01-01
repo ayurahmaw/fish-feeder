@@ -29,13 +29,17 @@
 \newcommand{\SerialBaud}{115200}
 
 % --- Pin assignment (config.h) --------------------------------------------
-\newcommand{\PinServo}{13}
+\newcommand{\PinStepperA}{25}   % PIN_STEPPER_IN1 (ULN2003 IN1)
+\newcommand{\PinStepperB}{26}   % PIN_STEPPER_IN2 (ULN2003 IN2)
+\newcommand{\PinStepperC}{27}   % PIN_STEPPER_IN3 (ULN2003 IN3)
+\newcommand{\PinStepperD}{32}   % PIN_STEPPER_IN4 (ULN2003 IN4)
 \newcommand{\PinTrig}{5}
 \newcommand{\PinEcho}{18}
 \newcommand{\PinSda}{21}
 \newcommand{\PinScl}{22}
 \newcommand{\PinPh}{34}
 \newcommand{\PinTds}{35}
+\newcommand{\PinTemp}{4}        % PIN_WATER_TEMP (DS18B20 DQ)
 
 % --- I2C (config.h) -------------------------------------------------------
 \newcommand{\AddrRtc}{0x68}
@@ -51,9 +55,9 @@
 \newcommand{\MaxDistance}{40.0}
 
 % --- Timing (config.h) ----------------------------------------------------
-\newcommand{\PortionOpenMs}{1000}
-\newcommand{\SettleMs}{300}
-\newcommand{\GapMs}{200}
+\newcommand{\PortionOpenMs}{1000}   % dwell gate terbuka per porsi
+\newcommand{\StepperSettleMs}{300}  % jeda setelah gate menutup
+\newcommand{\GapMs}{200}            % jeda antar porsi
 \newcommand{\TelemetryMs}{15000}
 \newcommand{\SensorMs}{2000}
 \newcommand{\PhIntervalMs}{3000}
@@ -66,7 +70,8 @@
 \newcommand{\MqttTlsHandshakeS}{10}
 \newcommand{\WindowS}{60}
 \newcommand{\MaxSchedules}{8}
-\newcommand{\PortionCycleMs}{1300}   % buka 1000 + settle 300
+% Satu porsi: buka 512 + dwell 1000 + tutup 512 + settle 300 = 2324 ms.
+\newcommand{\PortionCycleMs}{2324}
 
 % --- pH (config.h, kalibrasi tiga titik diisi dari uji buffer) -------------
 \newcommand{\PhCalPhA}{6.85}
@@ -83,10 +88,8 @@
 \newcommand{\TdsAdcMaxMv}{2300}
 \newcommand{\TdsCalRawA}{58.486}
 \newcommand{\TdsCalPpmA}{0.0}
-\newcommand{\TdsCalRawB}{323.667507}   % kalibrasi ulang 16:40 (880,07 mV)
-\newcommand{\TdsCalPpmB}{353.0}
-\newcommand{\TdsCalRawC}{393.600837}   % kalibrasi ulang 17:06 (1069,07 mV)
-\newcommand{\TdsCalPpmC}{486.0}
+\newcommand{\TdsCalRawB}{388.218}   % standar 500 ppm pada 27 C (1055 mV)
+\newcommand{\TdsCalPpmB}{500.0}
 \newcommand{\TdsValidMin}{0}
 \newcommand{\TdsValidMax}{1000}
 \newcommand{\TdsMaxPpm}{500}   % ambang default platform (devices.tds_max_ppm)
@@ -98,12 +101,26 @@
 \newcommand{\PhMinDefault}{6.5}
 \newcommand{\PhMaxDefault}{8.0}
 
-% --- Servo (config.h) -----------------------------------------------------
-\newcommand{\ServoMinUs}{500}
-\newcommand{\ServoMaxUs}{2400}
-\newcommand{\ServoClosedDeg}{0}
-\newcommand{\ServoOpenDeg}{90}
-\newcommand{\ServoFreq}{50}
+% --- Stepper 28BYJ-48 + ULN2003A (config.h) --------------------------------
+% Tanpa library aktuator/PWM: full-step 4-state dua koil, urutan IN1..IN4
+% 1100, 0110, 0011, 1001 (1 = energized). 2048 full steps/rev (gearbox 1:64).
+% Buka gate 45 deg = 256 steps; tiap step 2 ms (millis, hw::stepperTick()) sehingga
+% travel buka 256 x 2 = 512 ms dan tutup 512 ms. Koil dilepas saat target tercapai.
+\newcommand{\StepperStepsPerRev}{2048}
+\newcommand{\StepperOpenSteps}{256}
+\newcommand{\StepperOpenDeg}{45}
+\newcommand{\StepperStepMs}{2}
+\newcommand{\StepperOpenTravelMs}{512}  % 256 steps x 2 ms
+%
+% Motor 28BYJ-48 5VDC: 4-fase unipolar, 5 kabel (merah common ke +5V motor,
+% 4 koil ke OUT1..OUT4), gearbox internal 1:64.
+% Driver ULN2003A/ULN2003APG (board stepper 5V): IN1..IN4 = GPIO25/26/27/32,
+% OUT1..OUT4 ke koil, pin 8 GND, pin 9 COM ke +5V motor; logika high 3.3V ok.
+% Catu daya: rel 5V motor/driver (disarankan 5V eksternal, GND bersama),
+% C1 470-1000 uF bulk melintang +5V motor/GND dekat driver,
+% C4 100 nF melintang +5V driver/GND, C2/C3 100 nF di modul pH dan TDS.
+% DS18B20 (PIN_WATER_TEMP = GPIO4): VDD 3V3, GND, DQ GPIO4, pull-up R3 dan R4
+% masing-masing 10 kOhm dipasang paralel (5 kOhm ekuivalen) dari DQ ke 3V3.
 
 % --- Buffer & NVS (config.h) ---------------------------------------------
 \newcommand{\MqttBuffer}{1024}

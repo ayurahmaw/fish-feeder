@@ -33,19 +33,40 @@ Topik lengkap = `feeder-ayurahmaw/<device_id>/<kind>`.
 
 | Makro | GPIO | Fungsi |
 |---|---|---|
-| `PIN_SERVO` | 13 | sinyal PWM SG90 |
+| `PIN_STEPPER_IN1` | 25 | IN1 driver ULN2003A (koil motor 28BYJ-48) |
+| `PIN_STEPPER_IN2` | 26 | IN2 driver ULN2003A |
+| `PIN_STEPPER_IN3` | 27 | IN3 driver ULN2003A |
+| `PIN_STEPPER_IN4` | 32 | IN4 driver ULN2003A |
 | `PIN_TRIG` | 5 | trigger HC-SR04 |
 | `PIN_ECHO` | 18 | echo HC-SR04 (lewat pembagi 1k/2k) |
 | `PIN_SDA` | 21 | I²C SDA (DS3231 + LCD) |
 | `PIN_SCL` | 22 | I²C SCL |
 | `PIN_PH_ADC` | 34 | AOUT probe pH V2 (ADC1, input-only, tanpa divider) |
 | `PIN_TDS_ADC` | 35 | AOUT sensor TDS analog (ADC1, input-only, tanpa divider) |
+| `PIN_WATER_TEMP` | 4 | DQ DS18B20 1-Wire (VDD 3V3, pull-up R3 ∥ R4 = 10 kΩ ∥ 10 kΩ = 5 kΩ ke 3V3; bukan 5 V) |
 
 I²C: 100 kHz (tidak ada `Wire.setClock()`), alamat DS3231 `0x68`, LCD PCF8574 `0x27` (alternatif `0x3F`).
 
-Pin yang **tidak dipakai**: 2, 4, 12, 14, 15, 16, 17, 19, 23, 25, 26, 27, 32, 33, 36, 39.
+Pin yang **tidak dipakai**: 2, 12, 13, 14, 15, 16, 17, 19, 23, 33, 36, 39.
 Pin **terlarang**: 6–11 (flash SPI), 1/3 (UART0 ke CH340), 0/2/12/15 (boot strapping, 2 = LED onboard).
 34–39 **input-only**: boleh untuk ADC (34/35 sudah dipakai), tidak untuk output. 20/24/28–31 tidak ada di modul 30 pin.
+
+### 2.1 Stepper 28BYJ-48 + driver ULN2003A/ULN2003APG
+
+- Motor: 28BYJ-48 5VDC, 4-fase unipolar, 5 kabel (kawat merah common ke motor +5V,
+  4 kawat koil ke OUT1..OUT4 driver), gearbox internal 1:64, 2048 full steps/rev.
+- Driver: ULN2003A/ULN2003APG (array Darlington, board stepper 5V umum). IN1..IN4 dari
+  ESP32 GPIO25/26/27/32; OUT1..OUT4 ke koil motor; pin 8 GND, pin 9 COM ke motor +5V;
+  logika high 3.3V dapat diterima; tanpa library aktuator/PWM.
+- Stepping: full-step 4-state dua koil, urutan IN1..IN4 = `1100`, `0110`, `0011`, `1001`
+  (1 = energized). Maju 256 langkah membuka 45°, mundur menutup ke 0°; koil dilepas
+  (de-energized) saat target tercapai. Satu langkah tiap 2 ms lewat `hw::stepperTick()`
+  berbasis `millis()` (tanpa `delay()`).
+- Catu daya: rel 5V motor/driver (disarankan 5V eksternal, GND bersama). C1 470–1000 µF
+  bulk melintang +5V motor/GND dekat driver (bukan bypass); C4 100 nF melintang
+  +5V driver/GND; C2/C3 100 nF di modul pH dan TDS.
+- DS18B20: VDD 3V3, GND, DQ GPIO4; pull-up R3 dan R4 masing-masing 10 kΩ dipasang
+  paralel antara DQ dan 3V3 (5 kΩ ekuivalen).
 
 ---
 
@@ -77,7 +98,10 @@ Nilai lama 5.0/25.0 sudah **tidak dipakai** (dimigrasi 2026-11-19).
   0,081 pH → status KONSISTEN.
 - Tabel uji terpisah: `Data Uji Excel.xlsx`, sheet `Kalibrasi pH`.
 - `PH_ADC_MIN_MV` = 100, `PH_ADC_MAX_MV` = 3200; di luar itu `ph`/`ph_mv` dihilangkan.
-- Tidak ada pengukuran/kompensasi suhu.
+- Kompensasi suhu memakai DS18B20 (GPIO4): pH dikoreksi kemiringan Nernst di
+  sekitar titik isopotensial 7 terhadap suhu kalibrasi `PH_CAL_TEMP_C` = 25.0 °C:
+  `ph = 7 + (ph_raw - 7) * (273.15 + 25) / (273.15 + T)`. Tanpa suhu valid,
+  hasil kalibrasi mentah dipakai.
 
 ### 3.2 TDS — sensor TDS analog (SEN0244)
 
@@ -94,43 +118,22 @@ Nilai lama 5.0/25.0 sudah **tidak dipakai** (dimigrasi 2026-11-19).
   pembacaan invalid dengan ppm -1, sehingga `tds_ppm`/`tds_mv` dihilangkan.
 - Konversi pada 25 °C, dengan `V = mV/1000`:
   `raw = (133.42*V^3 - 255.86*V^2 + 857.39*V) * 0.5`;
-  lalu `raw` dipetakan ke ppm secara piecewise-linear melalui tiga titik kalibrasi
-  30-12-2026 (raw → ppm): 58.486 → 0.0 (aquades, 142,00 mV); 323.667507 → 353.0
-  (larutan nominal 359 ppm, 880,07 mV, kalibrasi ulang 16:40 dengan TDS meter
-  353 ppm); 393.600837 → 486.0 (larutan nominal 500 ppm, 1069,07 mV, kalibrasi
-  ulang 17:06 dengan TDS meter 486 ppm). Acuan B = pembacaan TDS meter 353 ppm pada
-  larutan nominal 359 ppm (capture live 16:40: 15 bacaan, rata-rata 880,07 mV,
-  SD 0,96 mV); acuan C = pembacaan TDS meter 486 ppm pada larutan nominal 500 ppm
-  yang masih valid (bacaan meter pada sesi sebelumnya 465–487); aquades: 0/0.
-  Titik B lama 338.004 → 351.14 (919,83 mV; acuan rata-rata
-  353/352/350/352/351/350/350 = 351.14) dan titik C lama 377.474597 → 480.444
-  (1026,67 mV) sudah digantikan dan merupakan data historis/pre-rekalibrasi.
-  Di bawah titik A hasil 0; di atas titik C diekstrapolasi memakai segmen B–C
-  (slope 1.901811 ppm/raw); hasil dibatasi `TDS_VALID_MIN_PPM` = 0.0 …
+  lalu `raw` dipetakan ke ppm secara linier melalui dua titik kalibrasi
+  01-01-2027 (raw → ppm): 58.486 → 0.0 (aquades, 142,00 mV); 388.218 → 500.0
+  (standar nominal 500 ppm, 1055 mV, suhu larutan 27 °C). Acuan meter genggam
+  tidak dipakai karena bacaannya berubah setiap baterai dipasang ulang.
+  Di bawah titik A hasil 0; di atas titik B diekstrapolasi dengan kemiringan
+  yang sama (slope 1.516385 ppm/raw); hasil dibatasi `TDS_VALID_MIN_PPM` = 0.0 …
   `TDS_VALID_MAX_PPM` = 1000.0.
-- Contoh: 1000 mV (`V` = 1.000) → raw 367.475 → 436.31 ppm (≈ 436.3) pada
-  segmen B–C (slope 1.901811 ppm/raw). (raw 367.647 adalah 1000,46 mV →
-  ≈ 436.64 ppm.)
-- Status uji 30-12-2026: kalibrasi ulang B 16:40 (15 bacaan 880,07 mV, SD 0,96) lalu
-  validasi pasca-flash 16:42:11–16:42:38, 10 bacaan 353,8/353,8/351,5/350,1/351,5/
-  351,5/351,5/353,0/353,0/352,5 ppm, rata-rata 352,22 ppm terhadap 353 ppm, SD 1,20,
-  galat rerata bertanda -0,78 ppm (-0,221%), MAE 0,312%, galat maksimum 0,822%
-  (lulus 5%). Kalibrasi ulang C 17:06 (larutan 500 ppm masih valid; TDS meter
-  486 ppm) lalu validasi pasca-flash 17:09:13–17:09:40, 10 bacaan
-  486,0/485,2/484,5/485,2/483,0/483,0/484,5/484,5/481,6/481,6 ppm, rata-rata
-  483,91 ppm terhadap 486 ppm, SD 1,53, galat rerata bertanda -2,09 ppm (-0,430%),
-  MAE 0,430%, galat maksimum 0,905% (lulus 5%). Aquades tetap 142 mV → 0.0 ppm.
-  Konflik historis 14:06 500 ppm (971,33 mV/480,60 ppm) terprediksi 416,09 ppm
-  (-13,42%) dengan kalibrasi saat ini dan belum terselesaikan; perlu sesi baru
-  suhu terkontrol. Riwayat 1000,46 mV/458 ppm terprediksi 436,64 ppm (-4,66%).
-  Window 500 ppm 15:54 (1024,08 mV) dan 16:22 (1013,90 mV), data statis 359 ppm
-  14:49/15:10, serta live 500 ppm 15:43 dengan C lama adalah
-  pre-rekalibrasi/historis. Suhu larutan pada titik aktif tidak tercatat; tidak ada
-  kompensasi suhu. Validasi multi-titik 0/100/250/500 ppm belum lengkap; belum ada
-  validasi multi-titik final. Audit konsistensi 30-12-2026: konstanta kalibrasi aktif
-  tidak diubah; bacaan live 359 ppm 1013 mV → 445,7 ppm terhadap acuan 353 ppm
-  (+26,26%) tidak dapat diperbaiki dengan kalibrasi statis; verifikasi
-  suhu/probe/referensi masih tertunda dan sensor belum dinyatakan konsisten/tervalidasi.
+- Contoh: 1000 mV (`V` = 1.000) → raw 367.475 → 468.5 ppm pada kalibrasi linier
+  dua titik (slope 1.516385 ppm/raw).
+- Status uji 01-01-2027: aquades 142 mV → 0 ppm; standar nominal 500 ppm pada
+  suhu 27 °C → median 10 bacaan stabil 1055 mV (rentang 1054–1060 mV), dipetakan
+  ke 500 ppm. DS18B20 pada GPIO4 (3V3, pull-up R3 ∥ R4 = 10 kΩ ∥ 10 kΩ = 5 kΩ) mengukur suhu air;
+  deviasi di atas titik nol diskalakan dari 27 °C ke 25 °C dengan koefisien
+  2%/°C (`TDS_TEMP_COEFF`, `TDS_TEMP_CAL_C`) sebelum pemetaan linier. Tanpa
+  suhu valid, raw dipakai apa adanya. Validasi multi-titik 0/100/250/500 ppm
+  belum dilakukan; belum ada validasi multi-titik final.
 - Ambang default platform `devices.tds_max_ppm` = 500 ppm.
 
 ---
@@ -139,8 +142,12 @@ Nilai lama 5.0/25.0 sudah **tidak dipakai** (dimigrasi 2026-11-19).
 
 | Makro | Nilai | Arti |
 |---|---|---|
-| `PORTION_OPEN_MS` | 1000 ms | gate terbuka per porsi |
-| `SERVO_SETTLE_MS` | 300 ms | jeda setelah menutup gate |
+| `STEPPER_STEPS_PER_REV` | 2048 | full steps per revolusi (gearbox 1:64) |
+| `STEPPER_OPEN_STEPS` | 256 | langkah membuka gate 45° |
+| `STEPPER_OPEN_DEG` | 45° | sudut buka gate |
+| `STEPPER_STEP_MS` | 2 ms | periode satu langkah (millis) |
+| `STEPPER_SETTLE_MS` | 300 ms | jeda setelah menutup gate |
+| `PORTION_OPEN_MS` | 1000 ms | gate terbuka per porsi (dwell) |
 | `PORTION_GAP_MS` | 200 ms | jeda antar porsi |
 | `TELEMETRY_INTERVAL_MS` | 15000 ms | publish telemetry |
 | `SENSOR_INTERVAL_MS` | 2000 ms | sampling HC-SR04 |
@@ -158,10 +165,15 @@ Nilai lama 5.0/25.0 sudah **tidak dipakai** (dimigrasi 2026-11-19).
 | NTP min epoch | 1600000000 | |
 | offset NTP | +25200 s (UTC+7, WIB) | |
 
-Siklus per porsi = 1000 + 300 = **1300 ms**, plus 200 ms antar porsi.
-N porsi ≈ N×1300 + (N−1)×200 ms → 1 porsi 1300 ms, 2 porsi 2800 ms, 10 porsi 14800 ms.
+Travel buka = 256 langkah × 2 ms = **512 ms**; travel tutup = **512 ms**.
+Siklus per porsi = buka 512 + dwell 1000 + tutup 512 + settle 300 = **2324 ms**,
+plus 200 ms antar porsi.
+N porsi = N×2324 + (N−1)×200 ms → 1 porsi 2324 ms, 2 porsi 4848 ms,
+10 porsi 25040 ms (di bawah timeout ack 30 s).
 
-Servo: 50 Hz, pulsa 500–2400 µs, 0° = tutup, 90° = buka. SG90 stall ≈ 700 mA @ 5 V.
+Stepper: full-step 4-state dua koil IN1..IN4 = 1100, 0110, 0011, 1001 (1 = energized);
+maju 256 langkah membuka 45°, mundur menutup ke 0°; koil dilepas saat target.
+Tanpa `delay()`: satu langkah per 2 ms via `hw::stepperTick()`.
 
 ---
 
@@ -178,18 +190,20 @@ Servo: 50 Hz, pulsa 500–2400 µs, 0° = tutup, 90° = buka. SG90 stall ≈ 700
 
 ## 6. State machine gate (esp32_feeder.ino)
 
-`enum FeedPhase { FEED_IDLE, FEED_OPEN, FEED_CLOSING, FEED_GAP }`
+`enum FeedPhase { FEED_IDLE, FEED_OPENING, FEED_OPEN, FEED_CLOSING, FEED_SETTLE, FEED_GAP }`
 
 | Dari | Ke | Kondisi | Aksi |
 |---|---|---|---|
-| IDLE | OPEN | `feedStart()` dipanggil, `phase==IDLE`, servo siap | `servoOpen()`, `phaseAt=now` |
-| OPEN | CLOSING | `now-phaseAt >= 1000` | `servoClose()`, `phaseAt=now` |
-| CLOSING | GAP | `now-phaseAt >= 300` dan `--jobRemaining > 0` | `phaseAt=now` |
-| CLOSING | IDLE | `now-phaseAt >= 300` dan `jobRemaining == 0` | `finishFeed()` |
-| GAP | OPEN | `now-phaseAt >= 200` | `servoOpen()`, `phaseAt=now` |
+| IDLE | OPENING | `feedStart()` dipanggil, `phase==IDLE`, stepper siap | `stepperOpen()`, `phaseAt=now` |
+| OPENING | OPEN | `stepperAtTarget()` (posisi 256 langkah = 45°) | `phaseAt=now` |
+| OPEN | CLOSING | `now-phaseAt >= 1000` (`PORTION_OPEN_MS`) | `stepperClose()`, `phaseAt=now` |
+| CLOSING | SETTLE | `stepperAtTarget()` (posisi 0 langkah) | `phaseAt=now` |
+| SETTLE | GAP | `now-phaseAt >= 300` (`STEPPER_SETTLE_MS`) dan `--jobRemaining > 0` | `phaseAt=now` |
+| SETTLE | IDLE | `now-phaseAt >= 300` (`STEPPER_SETTLE_MS`) dan `jobRemaining == 0` | `finishFeed()` |
+| GAP | OPENING | `now-phaseAt >= 200` (`PORTION_GAP_MS`) | `stepperOpen()`, `phaseAt=now` |
 
-`finishFeed()`: servo close → ukur jarak → kalau dijadwalkan, publish `state` (`scheduled_feed`) lalu
-telemetry; kalau manual, publish telemetry lalu ack.
+`finishFeed()`: ukur jarak (gate sudah tertutup di 0°, koil dilepas) → kalau dijadwalkan,
+publish `state` (`scheduled_feed`) lalu telemetry; kalau manual, publish telemetry lalu ack.
 
 ---
 
@@ -202,7 +216,9 @@ setup():
             monitoring idle task CPU0 tetap, panic reset aktif
   reset reason boot dicatat ke serial
   hw::begin(): I2C scan, ADC pH (GPIO34) + ADC TDS (GPIO35), 12-bit, 12 dB,
-               TRIG/ECHO, servo attach (closed), DS3231 probe, LCD probe 0x27→0x3F
+               TRIG/ECHO, stepper IN1..IN4 (GPIO25/26/27/32 output LOW, posisi 0,
+               ready), DS18B20 GPIO4, DS3231 probe, LCD probe 0x27→0x3F
+               serial: `[stepper] siap (IN1=GPIO25 IN2=GPIO26 IN3=GPIO27 IN4=GPIO32)`
   proto::begin(): NVS load threshold, fireDate, fireMask, schedules
   net::begin(): WiFi STA, device id dari MAC, hostname, scan, client.setServer, buffer 1024,
                 keepAlive 60, socketTimeout 5, TLS handshake timeout 10, callback
@@ -214,7 +230,7 @@ loop():
   (rising edge WiFi)  -> ntpStart()
   commandTick()  1 perintah per iterasi
   ntpTick()
-  feedTick()
+  feedTick()     FSM 6 fase; hw::stepperTick() satu langkah per 2 ms (millis)
   sensorTick()   2000 ms
   phTick()       3000 ms
   tdsTick()      3000 ms
@@ -222,6 +238,11 @@ loop():
   telemetryTick() 15000 ms
   displayTick()  500 ms
 ```
+
+Stepper: `hw::begin()` menginisialisasi IN1..IN4 sebagai output LOW, posisi 0 langkah
+(gate tertutup), `ready=true`; tidak ada deteksi elektrik. `hw::stepperTick()` memajukan
+satu langkah tiap 2 ms berbasis `millis()` (tanpa `delay()`); tidak ada PWM.
+`hw::stepperReady()` selalu `true` setelah inisialisasi.
 
 Watchdog: `loop()` terdaftar di task watchdog ESP-IDF (`esp_task_wdt_reconfigure` +
 `enableLoopWDT`, timeout 30000 ms); hang → reset. Monitoring idle task CPU0 tetap aktif dan
@@ -266,7 +287,7 @@ ack:
 ```json
 {"command_id":"cmd-…","result":"ok","message":"feeding 2 portions","ts":"…"}
 ```
-`result`: `ok`, `error_bad_payload`, `error_busy`, `error_servo`, `error_low_level`, `error_unknown_type`.
+`result`: `ok`, `error_bad_payload`, `error_busy`, `error_stepper`, `error_low_level`, `error_unknown_type`.
 
 state:
 ```json
@@ -285,13 +306,18 @@ command:
 ```json
 {"command_id":"cmd-…","type":"manual_feed","payload":{"portions":2},"timestamp":"…"}
 ```
+contoh `stepper_test`:
+```json
+{"command_id":"cmd-…","type":"stepper_test","payload":{"angle":45},"timestamp":"…"}
+```
+`angle` 0 = tutup, 45 = buka; nilai lain → `error_bad_payload`.
 
 Tipe command dan ack yang diharapkan:
 
 | type | payload | guard (urutan) | ack sukses |
 |---|---|---|---|
-| `servo_test` | `{"angle":0\|90}` | angle≠0/90 → `error_bad_payload`; sibuk → `error_busy`; servo mati → `error_servo` | `ok`, "servo 90 deg" |
-| `manual_feed` | `{"portions":1..10}` | sibuk → `error_busy`; servo mati → `error_servo`; level 0 → `error_low_level` | `ok` setelah porsi terakhir |
+| `stepper_test` | `{"angle":0\|45}` | angle≠0/45 → `error_bad_payload`; sibuk → `error_busy`; stepper belum siap → `error_stepper` | `ok`, "stepper 0 deg" / "stepper 45 deg" |
+| `manual_feed` | `{"portions":1..10}` | sibuk → `error_busy`; stepper belum siap → `error_stepper`; level 0 → `error_low_level` | `ok` setelah porsi terakhir |
 | `set_schedule` | `{"schedules":[…]}` | parse gagal → `error_bad_payload` | `ok`, "schedules stored: N" |
 | `set_threshold` | `{"threshold_pct":0..100}` | di luar 0..100 → `error_bad_payload` | `ok`, "threshold N%" |
 | `set_rtc` | `{"datetime":"YYYY-MM-DDTHH:MM:SS"}` | parse gagal → `error_bad_payload` | `ok`, "rtc set" |
@@ -380,23 +406,12 @@ Temuan (untuk Bab 9, jangan "diperbaiki"):
 2. `feeding_logs.schedule_id` tidak pernah diisi (`insert_scheduled_feeding_log` menulis NULL).
 3. `commands.status = 'pending'` ada di CHECK dan sweep, tetapi `insert_command` selalu menulis `sent`.
 4. `DEVICE_OFFLINE_SEC` (45 s) ada karena broker tertanam tidak menutup sesi client yang diam.
-5. `TDS_CAL_RAW_A/B/C` dan `TDS_CAL_PPM_A/B/C` memakai kalibrasi tiga titik
-   30-12-2026 (aquades 142,00 mV → 0 ppm; larutan nominal 359 ppm 880,07 mV →
-   353,0 ppm pada kalibrasi ulang 16:40; larutan nominal 500 ppm 1069,07 mV →
-   486,0 ppm pada kalibrasi ulang 17:06; acuan TDS meter). Titik B lama
-   338,004 → 351,14 (919,83 mV) dan titik C lama 377,474597 → 480,444 (1026,67 mV)
-   sudah digantikan dan historis/pre-rekalibrasi. Verifikasi pasca-flash 16:42:11–16:42:38:
-   aquades 142 mV → 0,0 ppm; 10 bacaan 359 ppm rata-rata 352,22 ppm, SD 1,20,
-   galat rerata bertanda -0,78 ppm (-0,221%), MAE 0,312%, galat maksimum 0,822%
-   terhadap 353 ppm (lulus 5%). Verifikasi pasca-flash 17:09:13–17:09:40 pada
-   larutan 500 ppm yang masih valid (TDS meter 486 ppm): 10 bacaan rata-rata
-   483,91 ppm, SD 1,53, galat rerata bertanda -2,09 ppm (-0,430%), MAE 0,430%,
-   galat maksimum 0,905% terhadap 486 ppm (lulus 5%). Window 500 ppm 15:54
-   (1024,08 mV) dan 16:22 (1013,90 mV) diukur sebelum kalibrasi ulang B/C dan
-   historis/pre-rekalibrasi. Konflik historis 14:06 500 ppm (971,33 mV/480,60 ppm)
-   terprediksi 416,09 ppm (-13,42%) dan belum terselesaikan; perlu sesi baru suhu
-   terkontrol. Suhu larutan tidak tercatat dan tidak dikompensasi. Validasi
-   0/100/250/500 ppm belum lengkap; akurasi ±10% F.S. masih spesifikasi modul.
+5. `TDS_CAL_RAW_A/B` dan `TDS_CAL_PPM_A/B` memakai kalibrasi linier dua titik
+   01-01-2027 (aquades 142,00 mV → 0 ppm; standar nominal 500 ppm 1055 mV →
+   500,0 ppm pada suhu 27 °C). TDS meter genggam tidak dipakai sebagai acuan
+   karena bacaannya berubah setiap baterai dipasang ulang. Tidak ada kompensasi
+   suhu (dipatok benar pada 27 °C); validasi multi-titik 0/100/250/500 ppm belum
+   dilakukan; akurasi ±10% F.S. masih spesifikasi modul.
 
 ---
 

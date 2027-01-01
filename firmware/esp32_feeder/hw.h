@@ -16,9 +16,12 @@ struct DisplayData {
 // Detects every I2C peripheral; missing parts degrade gracefully.
 void begin();
 
-bool servoReady();
-void servoOpen();
-void servoClose();
+bool stepperReady();
+void stepperOpen();
+void stepperClose();
+void stepperMoveTo(int targetSteps);
+bool stepperAtTarget();
+void stepperTick();
 
 // < 0 when the sensor is absent, out of range, or not answering.
 // Nilainya median dari beberapa ping terakhir (lihat SENSOR_SAMPLES).
@@ -45,6 +48,15 @@ struct TdsReading {
 // Satu sampel ADC ditambahkan per pemanggilan (pola sama dengan readPh).
 TdsReading readTds();
 void resetTdsFilter();
+
+// DS18B20 suhu air (GPIO4, 1-Wire). tempTick() non-blocking: memulai
+// konversi tiap WATER_TEMP_INTERVAL_MS dan membacanya setelah
+// WATER_TEMP_CONVERSION_MS. Mengembalikan true saat ada percobaan baca baru
+// (waterTempValid() menunjukkan hasilnya). Pembacaan pH/TDS memakai suhu ini
+// untuk kompensasi bila valid; bila tidak, perilaku kalibrasi lama dipakai.
+bool tempTick();
+bool waterTempValid();
+float waterTempC();
 
 bool clockValid();
 void clockNow(int &y, int &mo, int &d, int &h, int &mi, int &s);

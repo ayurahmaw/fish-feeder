@@ -59,7 +59,7 @@ Schedules & Daftar jadwal; tambah, ubah, hapus, aktifkan atau nonaktifkan; kirim
 jadwal aktif ke perangkat. & Menulis \code{schedules} lalu mengirim
 \code{set_schedule}. \\
 Control & Pakan manual, permintaan state, ambang notifikasi pakan, ambang kualitas
-air (pH dan TDS), penyetelan jam, dan uji servo. & Menulis \code{commands} dan
+air (pH dan TDS), penyetelan jam, dan uji motor stepper. & Menulis \code{commands} dan
 \code{feeding_logs}; mengubah ambang pakan, ambang kualitas air, dan zona waktu di
 \code{devices}. \\
 \bottomrule
@@ -138,7 +138,7 @@ dari klik tombol sampai baris riwayat pakan berstatus sukses.}{fig:web-seq-manua
 \subsection{Pemberian Pakan Manual yang Gagal}
 
 Kegagalan datang dari perangkat sebagai ack dengan hasil selain \code{ok}, misalnya
-\code{error_servo} ketika servo tidak terpasang atau \code{error_low_level} ketika
+\code{error_stepper} ketika aktuator stepper tidak siap atau \code{error_low_level} ketika
 hopper terbaca kosong. Aplikasi menandai perintah dan riwayat gagal, lalu membuat
 notifikasi \code{feed_failed} berkategori kritis
 (\figref{fig:web-seq-manual-feed-fail}). Kegagalan berbentuk tidak adanya jawaban

@@ -218,36 +218,36 @@ with st.container(border=True):
 
 with st.container(border=True):
     st.markdown("### :material/precision_manufacturing:")
-    st.subheader(t("servo_test"))
-    st.caption(t("servo_test_sub"))
+    st.subheader(t("stepper_test"))
+    st.caption(t("stepper_test_sub"))
     close_col, open_col = st.columns(2)
 
     if close_col.button(
-        t("servo_close"),
+        t("stepper_close"),
         icon=":material/lock:",
         disabled=not online,
-        key="servo_test_0",
+        key="stepper_test_0",
     ):
         try:
-            result = client_command(device, "servo_test", {"angle": 0})
+            result = client_command(device, "stepper_test", {"angle": 0})
         except Exception as exc:
             notify_failure(exc)
         else:
-            notify_command(result, "servo_test_sent", deg=0)
+            notify_command(result, "stepper_test_sent", deg=0)
         st.rerun()
 
     if open_col.button(
-        t("servo_open"),
+        t("stepper_open"),
         icon=":material/lock_open:",
         disabled=not online,
-        key="servo_test_90",
+        key="stepper_test_45",
     ):
         try:
-            result = client_command(device, "servo_test", {"angle": 90})
+            result = client_command(device, "stepper_test", {"angle": 45})
         except Exception as exc:
             notify_failure(exc)
         else:
-            notify_command(result, "servo_test_sent", deg=90)
+            notify_command(result, "stepper_test_sent", deg=45)
         st.rerun()
 
 with st.container(border=True):

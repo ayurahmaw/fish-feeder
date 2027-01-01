@@ -9,7 +9,7 @@ pemberian pakan manual yang berhasil, karena kasus itu menyentuh kelima bagian
 sistem: peramban, aplikasi dan basis data, broker, serta perangkat.
 
 \figureasset[\linewidth]{e2e-sequence}{Urutan ujung-ke-ujung satu perintah pakan manual: dari
-klik pengguna, penulisan baris basis data, publikasi perintah, eksekusi gate,
+klik pengguna, penulisan baris basis data, publikasi perintah, eksekusi motor stepper,
 sampai pembaruan status perintah dan riwayat pakan.}{fig:e2e-sequence}
 
 Berikut yang terjadi pada sumbu waktu, dimulai dari klik. Pengguna menekan tombol
@@ -21,9 +21,11 @@ berstatus menunggu dengan level sebelum diambil dari telemetri terakhir. Transak
 ditutup, dan baru setelah itu pesan JSON dipublikasikan ke topik perangkat dengan
 QoS~1. Broker meneruskan pesan ke perangkat; perangkat memeriksa topik, memasukkan
 payload ke antrean, dan pada putaran \code{loop()} berikutnya mengambil satu
-perintah dari antrean. Karena gate masih idle, servo siap, dan level pakan tidak
-nol, perangkat memulai porsi pertama: gate terbuka \PortionOpenMs{} ms, ditutup,
-diberi jeda \SettleMs{} ms, lalu jeda \GapMs{} ms sebelum porsi berikutnya.
+perintah dari antrean. Karena motor stepper masih idle, siap, dan level pakan tidak
+nol, perangkat memulai porsi pertama: motor stepper membuka ke 45$^\circ$ selama
+\StepperOpenTravelMs{} ms, ditahan terbuka selama \PortionOpenMs{} ms, menutup
+kembali selama \StepperOpenTravelMs{} ms, lalu menunggu \StepperSettleMs{} ms;
+bila masih ada porsi berikutnya, ada jeda \GapMs{} ms sebelum membuka lagi.
 Setelah porsi terakhir, perangkat mengukur ulang jarak, mempublikasikan telemetri,
 lalu mempublikasikan ack berisi pengenal perintah yang sama dan hasil \code{ok}.
 Ack diterima worker, yang memanggil handler ack; handler menandai baris perintah
@@ -178,17 +180,19 @@ NFR-07 & Akurasi konversi sensor kualitas air terhadap titik kalibrasi &
 
 \section{Anggaran Waktu Satu Perintah}
 
-Dengan nilai yang berlaku sekarang, satu porsi memerlukan \PortionCycleMs{} ms
-ditambah jeda antar porsi sebesar \GapMs{} ms bila porsi lebih dari satu.
+Dengan nilai yang berlaku sekarang, satu porsi memerlukan \PortionCycleMs{} ms,
+yaitu \StepperOpenTravelMs{} ms gerak buka, \PortionOpenMs{} ms tahan terbuka,
+\StepperOpenTravelMs{} ms gerak tutup, dan \StepperSettleMs{} ms settle. Jeda
+antar porsi sebesar \GapMs{} ms berlaku bila porsi lebih dari satu.
 Karena itu perintah dua porsi memerlukan $2 \times \PortionCycleMs + \GapMs$
 milidetik, dan perintah sepuluh porsi memerlukan
 $10 \times \PortionCycleMs + 9 \times \GapMs$ milidetik. Angka-angka itu adalah
-batas bawah, bukan batas atas: setelah gate terakhir menutup, perangkat masih
+batas bawah, bukan batas atas: setelah porsi terakhir selesai, perangkat masih
 mengukur jarak, mempublikasikan telemetri, lalu mengirim ack. Batas waktu
 \CmdTimeoutS{} detik pada platform dipilih jauh di atas total tersebut, sehingga
 perintah sepuluh porsi pun tidak akan ditandai timeout ketika perangkat sehat.
 
-Untuk perintah yang tidak menggerakkan gate, seperti pengaturan ambang atau
+Untuk perintah yang tidak menggerakkan motor stepper, seperti pengaturan ambang atau
 permintaan keadaan, waktu proses di perangkat hanya satu putaran \code{loop()},
 dan round-trip ditentukan oleh latensi jaringan lokal. Angka itu tidak dijanjikan
 di dokumen ini karena tidak diukur secara sistematis; yang dijamin oleh rancangan

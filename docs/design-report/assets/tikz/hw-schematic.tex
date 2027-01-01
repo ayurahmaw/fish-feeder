@@ -1,314 +1,325 @@
-% Full wiring schematic — ESP32 autofeeder (circuitikz)
-% Pins/nets from FACTS.md: GPIO 13 / 5 / 18 / 21 / 22, GPIO 34 / 35 (ADC1),
-% 1k+2k ECHO divider, TDS AOUT direct to GPIO35 (no divider), 5 V and 3.3 V domains,
-% DS3231 (0x68) and PCF8574 LCD (0x27 / 0x3F) on one bus.
-% Capacitors: C1 = 470-1000 uF bulk on the servo rail; C2/C3 = 100 nF bypass
-% (one at each analog module, VCC to GND). The two roles are not interchangeable.
+% Wiring schematic — ESP32 autofeeder node (28BYJ-48 + ULN2003A)
+% Plain electrical schematic: white background, dark thin wires, junction dots,
+% circuitikz symbols, IC/connector rectangles with pin names/numbers, net
+% labels, title block and notes.
+% U1 GPIO25/26/27/32 -> U2 IN1..IN4; U2 OUT1..OUT4 -> J1 coils.
+% GPIO5 TRIG; GPIO18 ECHO via R1 1k / R2 2k divider; GPIO34 pH, GPIO35 TDS
+% (direct, no divider); GPIO21/22 I2C; GPIO4 DS18B20 DQ.
+% C1 470-1000uF bulk on motor +5V rail; C2/C3/C4 100nF ceramic.
+% R3 and R4 are two 10k resistors in parallel (5k equivalent) pulling DQ to 3V3.
 \documentclass[border=8pt]{standalone}
-\usepackage{xcolor}          % \definecolor must exist before colors.tex is read
+\usepackage{xcolor}
 \input{preamble/colors}
 \usepackage{tikz}
 \usetikzlibrary{arrows.meta,positioning,shapes.geometric,shapes.misc,fit,backgrounds,calc,decorations.pathreplacing,patterns}
 \usepackage{circuitikz}
+\ctikzset{american}
 \pdfinfoomitdate=1
 \pdftrailerid{}
 \begin{document}
-\sffamily\small
+\sffamily\scriptsize
 \begin{tikzpicture}[
   x=1cm, y=1cm,
   >=Stealth,
-  % nets
-  p5/.style   ={draw=crit,   line width=1.1pt},
-  p33/.style  ={draw=accent, line width=1.1pt},
-  gnd/.style  ={draw=navy,   line width=1.1pt},
-  pwm/.style  ={draw=warn,   line width=1.1pt, dashed},
-  sig/.style  ={draw=ink,    line width=0.9pt},
-  iic/.style  ={draw=ok,     line width=1.0pt, dash pattern=on 4pt off 1.6pt},
-  opt/.style  ={draw=muted,  line width=0.8pt, dashed},
-  % blocks
-  mod/.style={draw=ink, line width=0.6pt, fill=white, rounded corners=2pt,
-              align=center, inner sep=2pt},
-  mod5/.style={mod, fill=critBg,      draw=crit},
-  mod3/.style={mod, fill=accentLight, draw=accent},
-  mcu/.style={draw=accent, line width=1.1pt, fill=white, rounded corners=3pt},
-  pin/.style={fill=white, draw=ink, line width=0.6pt},
-  netlab/.style={font=\sffamily\footnotesize, inner sep=1.5pt},
+  wire/.style   ={draw=ink, line width=0.6pt},
+  pwr/.style    ={draw=ink, line width=1.0pt},
+  iic/.style    ={draw=ink, line width=0.7pt},
+  dot/.style    ={circle, fill=ink, inner sep=0pt, minimum size=2.2pt},
+  ic/.style     ={draw=ink, line width=0.8pt, fill=white},
+  conn/.style   ={draw=ink, line width=0.8pt, fill=white},
+  lbl/.style    ={font=\sffamily\tiny, text=ink, inner sep=0.8pt},
+  noteT/.style  ={font=\sffamily\tiny, text=ink, align=left, inner sep=0.5pt},
+  pinT/.style   ={font=\sffamily\tiny, text=ink, inner sep=0.6pt},
+  titleT/.style ={font=\sffamily\bfseries\fontsize{5.2}{6}\selectfont, text=ink},
 ]
 
-% =========================================================================
-% Nets at the top
-% =========================================================================
-\draw[p5]  (0.50,15.90) -- (7.60,15.90);
-\draw[p33] (9.70,15.90) -- (15.30,15.90);
-\node[anchor=south west, text=crit,   font=\sffamily\bfseries\small] at (0.55,15.95) {+5V};
-\node[anchor=south west, text=accent, font=\sffamily\bfseries\small] at (9.75,15.95) {+3V3};
+% ---------- sheet border ----------
+\draw[draw=ink, line width=0.8pt] (0.2,0.2) rectangle (17.2,13.4);
 
-% =========================================================================
-% ESP32 board
-% =========================================================================
-\draw[mcu] (6.70,8.00) rectangle (9.50,15.60);
-\node[anchor=north, font=\sffamily\bfseries\small, text=accent] at (8.10,15.48) {ESP32-WROOM-32};
-\node[anchor=north, text=ink, align=center] at (8.10,15.14) {DevKit V1\\30-pin};
+% ---------- bottom band: legend / notes / title block ----------
+\draw[draw=ink, line width=0.5pt] (0.3,0.3) rectangle (4.6,2.05);
+\draw[draw=ink, line width=0.5pt] (4.75,0.3) rectangle (11.85,2.05);
+\draw[draw=ink, line width=0.5pt] (12.0,0.3) rectangle (17.1,2.05);
 
-% pins
-\foreach \y/\lab in {13.20/GPIO13, 9.60/GPIO5, 9.00/GPIO18}{
-  \node[pin] at (6.70,\y) {};
-  \node[anchor=west, text=ink, inner sep=2.5pt] at (6.80,\y) {\lab};}
-\foreach \y/\lab/\col in {14.60/3V3/accent, 12.50/GPIO21/ok, 11.90/GPIO22/ok}{
-  \node[pin] at (9.50,\y) {};
-  \node[anchor=east, text=\col, inner sep=2.5pt] at (9.48,\y) {\lab};}
-\node[pin] at (7.60,15.60) {};
-\node[pin] at (7.60,8.00) {};
-\node[pin] at (8.90,8.00) {};
+\node[anchor=north west, font=\sffamily\bfseries\tiny, text=ink] at (0.4,1.98) {LEGEND};
+\draw[pwr] (0.45,1.68) -- (1.0,1.68);
+\node[lbl, anchor=west] at (1.05,1.68) {+5V rail / supply};
+\draw[draw=ink, line width=0.7pt] (0.45,1.45) -- (1.0,1.45);
+\draw[draw=ink, line width=1.0pt] (0.6,1.45) -- (0.85,1.45);
+\node[lbl, anchor=west] at (1.05,1.45) {+3V3 power flag};
+\draw[draw=ink, line width=0.6pt] (0.72,1.32) -- (0.72,1.22);
+\draw[draw=ink, line width=0.5pt] (0.57,1.22) -- (0.87,1.22);
+\draw[draw=ink, line width=0.5pt] (0.63,1.17) -- (0.81,1.17);
+\draw[draw=ink, line width=0.5pt] (0.69,1.12) -- (0.75,1.12);
+\node[lbl, anchor=west] at (1.05,1.22) {GND (common)};
+\draw[wire] (0.45,0.99) -- (1.0,0.99);
+\node[lbl, anchor=west] at (1.05,0.99) {GPIO / ADC / signal};
+\draw[iic, dash pattern=on 3pt off 1.2pt] (0.45,0.76) -- (1.0,0.76);
+\node[lbl, anchor=west] at (1.05,0.76) {I2C bus (SDA/SCL)};
+\fill[ink] (0.72,0.53) circle (1.2pt);
+\draw[wire] (0.45,0.53) -- (1.0,0.53);
+\node[lbl, anchor=west] at (1.05,0.53) {junction: dot = connected};
 
-% supply / ground stubs
-\draw[p5,  -{Stealth[length=1.6mm]}] (7.60,15.60) -- (7.60,15.88);
-\node[anchor=south west, text=crit, netlab] at (7.66,15.62) {5V (VIN)};
-\draw[gnd] (7.60,8.00) -- (7.60,7.45);
-\draw[gnd] (8.90,8.00) -- (8.90,7.45);
-\draw[gnd] (7.60,7.45) -- (8.90,7.45);
-\node[ground] at (8.25,7.45) {};
-\node[anchor=west, text=navy, netlab] at (9.02,7.30) {GND};
+\node[anchor=north west, font=\sffamily\bfseries\tiny, text=ink] at (4.85,1.98) {NOTES};
+\node[anchor=north west, font=\sffamily\fontsize{4.7}{5.5}\selectfont, text=ink, align=left, text width=6.9cm, inner sep=0.5pt] at (4.85,1.80) {%
+1. All GND symbols = common GND; all +3V3 flags = U1 3V3 net. C2/C3/C4 = 100\,nF ceramic at modules/driver.\
+2. C1 = 470--1000\,$\mu$F bulk across motor +5V/GND, near driver; bulk, not bypass.\
+3. ECHO 5V $\to$ R1 1k $\to$ node $\to$ GPIO18 (3.3V), R2 2k to GND: divider mandatory.\
+4. pH V2 (0--3.0\,V) $\to$ GPIO34; TDS (0--2.3\,V) $\to$ GPIO35: direct, no divider.\
+5. ULN2003A inputs 3.3V-OK; motor 5V (never 3.3V); DS18B20 DQ never to 5V.\
+6. R3 = R4 = 10k parallel DQ--3V3 (5k eq.); ext. 5V recommended (J2).};
 
-% 3V3 pin into the +3V3 net
-\draw[p33] (9.50,14.60) -- (9.70,14.60) -- (9.70,15.90);
+\node[anchor=north west, titleT] at (12.12,1.98) {ESP32 AUTOFEEDER NODE};
+\node[anchor=north west, lbl] at (12.12,1.68) {Wiring schematic: 28BYJ-48 + ULN2003A};
+\node[anchor=north west, lbl] at (12.12,1.47) {U1 ESP32-WROOM-32 DevKit V1 (30-pin)};
+\node[anchor=north west, lbl] at (12.12,1.28) {U2 ULN2003A DIP-16; J1 28BYJ-48 5VDC};
+\node[anchor=north west, lbl] at (12.12,1.09) {J2 ext. 5V opt.; J3 pH V2; J4 TDS; J5 DS18B20};
+\node[anchor=north west, lbl] at (12.12,0.90) {C1 470--1000\,$\mu$F bulk; C2/C3/C4 100\,nF};
+\node[anchor=north west, lbl] at (12.12,0.71) {R1 1k, R2 2k, R3/R4 10k (parallel); Rev 2.0, Sheet 1/1};
 
-% =========================================================================
-% J1 — SG90 servo header (5 V)
-% =========================================================================
-\draw[mod5] (0.80,11.90) rectangle (3.40,14.80);
-\node[anchor=north, font=\sffamily\bfseries\small, text=crit] at (2.10,14.72) {J1 \;\textemdash\; SG90};
-\node[anchor=north, font=\sffamily\footnotesize, text=ink] at (2.10,14.40) {3-pin header};
-\foreach \y/\lab/\col in {13.90/+5V/crit, 13.20/signal/warn, 12.50/GND/navy}{
-  \node[pin] at (3.40,\y) {};
-  \node[anchor=east, text=\col, font=\sffamily\footnotesize, inner sep=2.5pt] at (3.38,\y) {\lab};}
+% ---------- +5V rail and left vertical bus ----------
+\draw[pwr] (0.5,12.75) -- (16.5,12.75);
+\node[anchor=south west, font=\sffamily\tiny, text=ink] at (0.6,12.80) {+5V rail: USB 5V via U1 VIN; motor rail (ext. 5V recommended)};
+\draw[pwr] (0.5,12.75) -- (0.5,4.4);
+% J2 optional external 5V
+\draw[conn] (1.25,11.1) rectangle (2.55,12.0);
+\node[lbl, anchor=west] at (2.65,11.82) {\textbf{J2} optional ext. 5V};
+\node[lbl, anchor=west] at (2.65,11.56) {motor rail, common GND};
+\draw[wire] (1.75,12.0) -- (1.75,12.75);
+\fill[ink] (1.75,12.75) circle (1.2pt);
+\draw[wire] (1.75,11.1) -- (1.75,10.75);
+\node[ground] at (1.75,10.75) {};
+\node[pinT, anchor=west] at (1.34,11.80) {1};
+\node[pinT, anchor=east] at (2.46,11.80) {+5V};
+\node[pinT, anchor=west] at (1.34,11.30) {2};
+\node[pinT, anchor=east] at (2.46,11.30) {GND};
+% HC-SR04
+\draw[conn] (1.4,8.1) rectangle (3.5,10.1);
+\node[anchor=north, font=\sffamily\bfseries\tiny] at (2.45,10.02) {HC-SR04};
+\node[lbl, align=center] at (2.45,9.42) {ultrasonic\\3.0--17.0 cm\\5 V supply};
+\draw[wire] (1.4,9.7) -- (0.5,9.7);
+\fill[ink] (0.5,9.7) circle (1.2pt);
+\draw[wire] (1.4,8.5) -- (0.95,8.5) -- (0.95,7.75);
+\node[ground] at (0.95,7.75) {};
+\node[pinT, anchor=west] at (1.46,9.7) {VCC};
+\node[pinT, anchor=west] at (1.46,8.5) {GND};
+\node[pinT, anchor=east] at (3.44,9.6) {TRIG};
+\node[pinT, anchor=east] at (3.44,8.9) {ECHO};
+\draw[wire] (3.5,9.6) -- (5.6,9.6);
+\draw[wire] (3.5,8.9) -- (4.05,8.9);
+\draw (4.05,8.9) to[R] (4.75,8.9);
+\draw[wire] (4.75,8.9) -- (5.6,8.9);
+\fill[ink] (4.95,8.9) circle (1.2pt);
+\draw[wire] (4.95,8.9) -- (4.95,8.65);
+\draw (4.95,8.65) to[R] (4.95,7.75);
+\draw[wire] (4.95,7.75) -- (4.95,7.55);
+\node[ground] at (4.95,7.55) {};
+\node[lbl, anchor=south] at (4.35,9.10) {R1 1k};
+\node[lbl, anchor=east] at (4.72,8.20) {R2 2k};
+\node[lbl, align=center, anchor=south, text=accent] at (5.20,9.02) {ECHO\\3V3};
+% J3 pH V2
+\draw[conn] (1.4,5.6) rectangle (3.5,7.4);
+\node[anchor=north, font=\sffamily\bfseries\tiny] at (2.45,7.32) {J3 pH V2};
+\node[lbl, align=center] at (2.45,6.20) {AOUT 0--3.0 V\\no divider};
+\node[pinT, anchor=west] at (1.46,6.9) {VCC};
+\node[pinT, anchor=east] at (3.44,6.6) {AOUT};
+\draw[wire] (1.4,6.9) -- (0.5,6.9);
+\fill[ink] (0.5,6.9) circle (1.2pt);
+\draw[wire] (2.45,5.6) -- (2.45,5.3);
+\node[ground] at (2.45,5.3) {};
+\draw[wire] (3.5,6.6) -- (5.6,6.6);
+\node[lbl, anchor=south] at (4.55,6.64) {pH AOUT direct};
+% C2 across J3 VCC/GND
+\fill[ink] (1.0,6.9) circle (1.2pt);
+\draw[wire] (1.0,6.9) -- (1.0,6.5);
+\draw (1.0,6.5) to[C] (1.0,6.15);
+\draw[wire] (1.0,6.15) -- (1.0,5.95);
+\node[ground] at (1.0,5.95) {};
+\node[lbl, anchor=east] at (0.92,6.32) {C2};
+% J4 TDS SEN0244
+\draw[conn] (1.4,3.0) rectangle (3.5,4.9);
+\node[anchor=north, font=\sffamily\bfseries\tiny] at (2.45,4.82) {J4 TDS};
+\node[lbl, align=center] at (2.45,3.55) {SEN0244\\VCC 3.3--5.5 V\\AOUT 0--2.3 V\\no divider};
+\node[pinT, anchor=west] at (1.46,4.4) {VCC};
+\node[pinT, anchor=east] at (3.44,3.9) {AOUT};
+\draw[wire] (1.4,4.4) -- (0.5,4.4);
+\fill[ink] (0.5,4.4) circle (1.2pt);
+\draw[wire] (2.45,3.0) -- (2.45,2.7);
+\node[ground] at (2.45,2.7) {};
+\draw[wire] (3.5,3.9) -- (5.3,3.9) -- (5.3,5.9) -- (5.6,5.9);
+\node[lbl, anchor=west] at (4.1,3.95) {TDS AOUT direct};
+% C3 across J4 VCC/GND
+\fill[ink] (1.0,4.4) circle (1.2pt);
+\draw[wire] (1.0,4.4) -- (1.0,4.0);
+\draw (1.0,4.0) to[C] (1.0,3.65);
+\draw[wire] (1.0,3.65) -- (1.0,3.45);
+\node[ground] at (1.0,3.45) {};
+\node[lbl, anchor=east] at (0.92,3.82) {C3};
 
-\draw[p5, -{Stealth[length=1.6mm]}] (3.40,13.90) -- (4.30,13.90) -- (4.30,15.88);
-\draw[pwm] (3.40,13.20) -- (6.70,13.20);
-\node[anchor=south, text=warn, netlab] at (5.05,13.26) {GPIO13\_PWM};
-\draw[gnd] (3.40,12.50) -- (5.20,12.50) -- (5.20,12.25);
-\node[ground] at (5.20,12.25) {};
-
-% =========================================================================
-% HC-SR04 (5 V)
-% =========================================================================
-\draw[mod5] (0.80,7.80) rectangle (3.40,11.50);
-\node[anchor=north, font=\sffamily\bfseries\small, text=crit] at (2.10,11.42) {HC-SR04};
-\node[anchor=north, align=center, font=\sffamily\footnotesize, text=ink] at (2.10,11.10)
-  {ultrasonic\\3.0--17.0 cm};
-\foreach \y/\lab/\col in {10.20/VCC/crit, 9.60/TRIG/ink, 9.00/ECHO/ink, 8.40/GND/navy}{
-  \node[pin] at (3.40,\y) {};
-  \node[anchor=east, text=\col, font=\sffamily\footnotesize, inner sep=2.5pt] at (3.38,\y) {\lab};}
-
-% VCC on the shared +5V riser that also feeds J2
-\draw[p5] (0.80,10.20) -- (0.50,10.20);
-\draw[p5] (0.50,15.90) -- (0.50,5.10);
-\draw[p5] (0.50,5.10) -- (0.80,5.10);
-
-% riser continues to the water-quality modules
-\draw[p5] (0.50,5.10) -- (0.50,2.80);
-
-% TRIG
-\draw[sig] (3.40,9.60) -- (6.70,9.60);
-\node[anchor=south, text=ink, netlab] at (4.55,9.66) {TRIG\_5V};
-
-% ECHO + 1k / 2k divider
-\draw[sig] (3.40,9.00) -- (4.28,9.00);
-\draw[draw=ink, fill=white, line width=0.8pt] (4.28,8.86) rectangle (4.72,9.14);
-\draw[sig] (4.72,9.00) -- (5.00,9.00);
-\node[anchor=north west, text=ink, netlab] at (3.44,8.94) {ECHO\_RAW\_5V};
-\node[anchor=south, text=ink, netlab] at (4.55,9.06) {$R_1$ = 1\,k$\Omega$};
-\draw[sig] (5.00,9.00) -- (5.55,9.00);
-\fill[ink] (5.55,9.00) circle (1.7pt);
-\draw[ink] (5.55,9.00) -- (5.55,8.72);
-\draw[draw=ink, fill=white, line width=0.8pt] (5.41,8.72) rectangle (5.69,8.28);
-\draw[ink] (5.55,8.28) -- (5.55,8.00);
-\node[anchor=east, text=ink, netlab] at (5.30,8.45) {$R_2$ = 2\,k$\Omega$};
-\node[ground] at (5.55,8.00) {};
-\draw[sig] (5.55,9.00) -- (6.70,9.00);
-\node[anchor=south west, text=ok, netlab] at (5.62,9.10) {ECHO\_3V3};
-
+% ---------- U1 ESP32-WROOM-32 DevKit ----------
+\draw[ic] (5.6,4.6) rectangle (8.4,11.0);
+\node[anchor=north, font=\sffamily\bfseries\tiny] at (7.0,10.88) {U1 ESP32-WROOM-32};
+\node[anchor=north, lbl] at (7.0,10.62) {DevKit V1, 30-pin};
+\node[pinT, anchor=west] at (5.68,9.6) {GPIO5};
+\node[pinT, anchor=west] at (5.68,8.9) {GPIO18};
+\node[pinT, anchor=west] at (5.68,6.6) {GPIO34};
+\node[pinT, anchor=west] at (5.68,5.9) {GPIO35};
+\node[pinT, anchor=east] at (8.32,10.2) {GPIO25};
+\node[pinT, anchor=east] at (8.32,9.5) {GPIO26};
+\node[pinT, anchor=east] at (8.32,8.8) {GPIO27};
+\node[pinT, anchor=east] at (8.32,8.1) {GPIO32};
+\node[pinT, anchor=east] at (8.32,7.0) {GPIO22};
+\node[pinT, anchor=east] at (8.32,6.4) {GPIO21};
+\node[pinT, anchor=east] at (8.32,5.4) {GPIO4};
+\node[pinT, anchor=south west] at (6.28,11.06) {VIN 5V};
+\node[pinT, anchor=north] at (7.6,4.62) {3V3};
+\node[pinT, anchor=north] at (6.8,4.62) {GND};
+% VIN to +5V rail
+\draw[pwr] (6.2,11.0) -- (6.2,12.75);
+\fill[ink] (6.2,12.75) circle (1.2pt);
+% 3V3 power flag
+\draw[wire] (7.6,4.6) -- (7.6,4.18);
+\draw[draw=ink, line width=1.0pt] (7.45,4.18) -- (7.75,4.18);
+\node[lbl, anchor=north, text=accent] at (7.6,4.12) {+3V3};
 % GND
-\draw[gnd] (3.40,8.40) -- (3.70,8.40) -- (3.70,8.15);
-\node[ground] at (3.70,8.15) {};
+\draw[wire] (6.8,4.6) -- (6.8,4.25);
+\node[ground] at (6.8,4.25) {};
+% ---------- U2 ULN2003A ----------
+\draw[ic] (10.6,7.3) rectangle (13.0,11.0);
+\node[anchor=north, font=\sffamily\bfseries\tiny] at (11.8,10.9) {U2 ULN2003A};
+\node[lbl, align=center] at (11.8,9.35) {DIP-16\\Darlington\\3.3V logic OK\\5V motor};
+\node[pinT, anchor=west] at (10.68,10.2) {IN1};
+\node[pinT, anchor=west] at (10.68,9.5) {IN2};
+\node[pinT, anchor=west] at (10.68,8.8) {IN3};
+\node[pinT, anchor=west] at (10.68,8.1) {IN4};
+\node[pinT, anchor=east] at (12.92,10.2) {OUT1};
+\node[pinT, anchor=east] at (12.92,9.5) {OUT2};
+\node[pinT, anchor=east] at (12.92,8.8) {OUT3};
+\node[pinT, anchor=east] at (12.92,8.1) {OUT4};
+\node[pinT, anchor=east] at (10.55,10.28) {1};
+\node[pinT, anchor=east] at (10.55,9.58) {2};
+\node[pinT, anchor=east] at (10.55,8.88) {3};
+\node[pinT, anchor=east] at (10.55,8.18) {4};
+\node[pinT, anchor=west] at (13.05,10.28) {16};
+\node[pinT, anchor=west] at (13.05,9.58) {15};
+\node[pinT, anchor=west] at (13.05,8.88) {14};
+\node[pinT, anchor=west] at (13.05,8.18) {13};
+\node[pinT, anchor=west] at (12.28,11.16) {9 COM};
+\node[pinT, anchor=west] at (11.48,7.12) {8 GND};
+\draw[pwr] (12.2,11.0) -- (12.2,12.75);
+\fill[ink] (12.2,12.75) circle (1.2pt);
+\draw[wire] (11.4,7.3) -- (11.4,6.95);
+\node[ground] at (11.4,6.95) {};
+% U1 -> U2 control wires
+\draw[wire] (8.4,10.2) -- (10.6,10.2);
+\draw[wire] (8.4,9.5) -- (10.6,9.5);
+\draw[wire] (8.4,8.8) -- (10.6,8.8);
+\draw[wire] (8.4,8.1) -- (10.6,8.1);
+% ---------- J1 28BYJ-48 stepper ----------
+\draw[conn] (14.8,7.4) rectangle (16.8,11.4);
+\node[anchor=north, font=\sffamily\bfseries\tiny] at (15.8,11.34) {J1 28BYJ-48 5-pin};
+\node[pinT, anchor=west] at (14.88,10.9) {1 red};
+\node[pinT, anchor=west] at (14.88,10.2) {2 A};
+\node[pinT, anchor=west] at (14.88,9.5) {3 B};
+\node[pinT, anchor=west] at (14.88,8.8) {4 C};
+\node[pinT, anchor=west] at (14.88,8.1) {5 D};
+\node[lbl, align=center] at (16.2,9.15) {5VDC\\4-phase\\unipolar\\1:64 gear\\2048 step/rev};
+\node[pinT, anchor=east] at (14.7,10.98) {1};
+\node[pinT, anchor=east] at (14.7,10.28) {2};
+\node[pinT, anchor=east] at (14.7,9.58) {3};
+\node[pinT, anchor=east] at (14.7,8.88) {4};
+\node[pinT, anchor=east] at (14.7,8.18) {5};
+\node[lbl, anchor=north west, align=left, text width=3.3cm] at (13.55,7.18)
+  {coils OUT1--OUT4; red common $\to$ +5V motor rail};
+% U2 outputs to J1 coil pins
+\draw[wire] (13.0,10.2) -- (14.8,10.2);
+\draw[wire] (13.0,9.5) -- (14.8,9.5);
+\draw[wire] (13.0,8.8) -- (14.8,8.8);
+\draw[wire] (13.0,8.1) -- (14.8,8.1);
+% J1 common red to motor +5V rail
+\draw[wire] (14.8,10.9) -- (13.7,10.9) -- (13.7,12.75);
+\fill[ink] (13.7,12.75) circle (1.2pt);
+% C1 bulk across motor rail
+\fill[ink] (13.3,12.75) circle (1.2pt);
+\draw[wire] (13.3,12.75) -- (13.3,12.45);
+\draw (13.3,12.45) to[C] (13.3,12.15);
+\draw[wire] (13.3,12.15) -- (13.3,11.9);
+\node[ground] at (13.3,11.9) {};
+\node[lbl, anchor=south] at (13.55,12.88) {C1 470--1000$\mu$F bulk};
+% C4 driver supply bypass
+\fill[ink] (10.1,12.75) circle (1.2pt);
+\draw[wire] (10.1,12.75) -- (10.1,12.45);
+\draw (10.1,12.45) to[C] (10.1,12.15);
+\draw[wire] (10.1,12.15) -- (10.1,11.9);
+\node[ground] at (10.1,11.9) {};
+\node[lbl, anchor=east] at (9.98,12.30) {C4 100nF};
+% ---------- I2C bus: GPIO22 SCL (outer), GPIO21 SDA (inner) ----------
+\draw[wire] (8.4,7.0) -- (9.2,7.0) -- (9.2,3.3);
+\draw[wire] (8.4,6.4) -- (9.5,6.4) -- (9.5,3.9);
+\node[lbl, anchor=west] at (8.45,7.08) {SCL};
+\node[lbl, anchor=west] at (8.45,6.48) {SDA};
+% DS3231 RTC
+\draw[conn] (9.8,4.9) rectangle (11.8,6.6);
+\node[anchor=north, font=\sffamily\bfseries\tiny] at (10.8,6.52) {DS3231 RTC};
+\node[lbl, align=center] at (10.8,5.95) {I2C 0x68\\CR2032 backup};
+\draw[wire] (9.2,6.5) -- (9.8,6.5);
+\fill[ink] (9.2,6.5) circle (1.2pt);
+\draw[wire] (9.5,5.8) -- (9.8,5.8);
+\fill[ink] (9.5,5.8) circle (1.2pt);
+\node[lbl, anchor=south] at (9.42,6.56) {SCL};
+\node[lbl, anchor=south] at (9.55,5.86) {SDA};
+% DS3231 VCC +3V3 and GND
+\draw[wire] (10.3,6.6) -- (10.3,6.95);
+\draw[draw=ink, line width=1.0pt] (10.15,6.95) -- (10.45,6.95);
+\node[lbl, anchor=south, text=accent] at (10.3,6.99) {+3V3};
+\draw[wire] (11.8,5.4) -- (12.15,5.4) -- (12.15,4.95);
+\node[ground] at (12.15,4.95) {};
+% LCD1602 + PCF8574
+\draw[conn] (9.8,3.0) rectangle (11.8,4.6);
+\node[anchor=north, font=\sffamily\bfseries\tiny] at (10.8,4.52) {LCD1602 + PCF8574};
+\node[lbl, align=center] at (10.8,3.82) {I2C 0x27 / 0x3F\\16x2, 3.3 V};
+\draw[wire] (9.5,3.9) -- (9.8,3.9);
+\fill[ink] (9.5,3.9) circle (1.2pt);
+\draw[wire] (9.2,3.3) -- (9.8,3.3);
+\fill[ink] (9.2,3.3) circle (1.2pt);
+\node[lbl, anchor=south] at (9.55,3.94) {SDA};
+\node[lbl, anchor=south] at (9.42,3.36) {SCL};
+\draw[wire] (11.8,4.2) -- (12.15,4.2);
+\draw[draw=ink, line width=1.0pt] (12.15,4.35) -- (12.15,4.05);
+\node[lbl, anchor=west, text=accent] at (12.22,4.2) {+3V3};
+\draw[wire] (11.8,3.4) -- (12.15,3.4) -- (12.15,2.95);
+\node[ground] at (12.15,2.95) {};
+\node[lbl, anchor=south] at (9.4,7.12) {I2C 100 kHz};
 
-% =========================================================================
-% Bulk capacitor across the servo supply
-% =========================================================================
-\draw[crit] (6.20,15.90) -- (6.20,15.53);
-\draw[crit, line width=2pt] (5.95,15.53) -- (6.45,15.53);
-\draw[crit, line width=2pt] (5.95,15.37) -- (6.45,15.37);
-\draw[crit] (6.20,15.37) -- (6.20,14.90);
-\node[ground] at (6.20,14.90) {};
-\node[anchor=east, text=crit, netlab, align=right] at (6.02,16.02)
-  {$C_1$ = 470--1000\,$\mu$F\\bulk on the servo rail};
-
-% =========================================================================
-% J2 — optional external 5 V supply
-% =========================================================================
-\draw[opt, rounded corners=3pt] (0.80,3.50) rectangle (3.90,6.40);
-\node[anchor=north, font=\sffamily\bfseries\small, text=muted] at (2.35,6.32)
-  {J2 \;\textemdash\; external 5 V};
-\node[anchor=north, align=center, font=\sffamily\footnotesize, text=ink] at (2.35,6.00)
-  {optional PSU for a\\stable servo rail};
-\node[anchor=west, text=crit, font=\sffamily\footnotesize] at (1.00,5.20) {+5V};
-\node[anchor=west, text=navy, font=\sffamily\footnotesize] at (1.00,4.20) {GND};
-\draw[opt] (1.72,4.20) -- (3.90,4.20);
-% ground tie to the ESP32 ground (common GND)
-\draw[opt] (3.90,4.20) -- (4.80,4.20) -- (4.80,7.10) -- (7.60,7.10) -- (7.60,7.44);
-\node[anchor=south west, text=muted, font=\sffamily\footnotesize, inner sep=1.5pt]
-  at (4.95,7.14) {common GND};
-
-% =========================================================================
-% Water-quality sensors (5 V supply, ADC1 input)
-% =========================================================================
-% J3 — pH probe module: AOUT is already 0-3.0 V, so it goes straight to GPIO34.
-\draw[mod5] (0.60,0.20) rectangle (2.60,2.30);
-\node[anchor=north, font=\sffamily\bfseries\footnotesize, text=crit] at (1.60,2.22)
-  {J3 \;\textemdash\; pH V2};
-\node[anchor=north, align=center, font=\sffamily\scriptsize, text=ink] at (1.60,1.94)
-  {AOUT 0--3.0 V\\no divider};
-\node[pin] at (1.20,2.30) {};
-\node[anchor=south, text=crit, font=\sffamily\footnotesize, inner sep=1.5pt] at (1.20,2.36)
-  {VCC};
-\node[pin] at (1.20,0.20) {};
-\node[anchor=north, text=navy, font=\sffamily\footnotesize, inner sep=1.5pt] at (1.20,0.14)
-  {GND};
-\node[pin] at (2.60,1.20) {};
-\node[anchor=east, text=ink, font=\sffamily\footnotesize, inner sep=2.5pt] at (2.52,1.20)
-  {AOUT};
-
-\draw[gnd] (1.20,0.20) -- (1.20,-0.20);
-\node[ground] at (1.20,-0.20) {};
-
-% J4 — TDS module: 0-2.3 V AOUT goes straight to GPIO35 (no divider).
-\draw[mod5] (2.90,0.20) rectangle (5.10,2.30);
-\node[anchor=north, font=\sffamily\bfseries\footnotesize, text=crit] at (4.00,2.22)
-  {J4 \;\textemdash\; TDS};
-\node[anchor=north, align=center, font=\sffamily\scriptsize, text=ink] at (4.00,1.94)
-  {0--2.3 V\\no divider};
-\node[pin] at (3.40,2.30) {};
-\node[anchor=south, text=crit, font=\sffamily\footnotesize, inner sep=1.5pt] at (3.40,2.36)
-  {VCC};
-\node[pin] at (3.40,0.20) {};
-\node[anchor=north, text=navy, font=\sffamily\footnotesize, inner sep=1.5pt] at (3.40,0.14)
-  {GND};
-\node[pin] at (5.10,1.20) {};
-\node[anchor=east, text=ink, font=\sffamily\footnotesize, inner sep=2.5pt] at (5.02,1.20)
-  {AOUT};
-
-% +5 V bus for both modules
-\draw[p5] (0.50,3.00) -- (3.40,3.00);
-\draw[p5] (1.20,3.00) -- (1.20,2.36);
-\draw[p5] (3.40,3.00) -- (3.40,2.36);
-\fill[crit] (1.20,3.00) circle (1.6pt);
-
-\draw[gnd] (3.40,0.20) -- (3.40,-0.20);
-\node[ground] at (3.40,-0.20) {};
-
-% TDS AOUT straight into GPIO35, no divider
-\draw[sig] (5.10,1.20) -- (5.75,1.20) -- (5.75,11.60) -- (6.70,11.60);
-
-% pH AOUT straight into GPIO34, routed under the modules
-\draw[sig] (2.60,1.20) -- (2.60,-0.80) -- (6.10,-0.80);
-\draw[sig] (6.10,-0.80) -- (6.10,12.20) -- (6.70,12.20);
-\node[pin] at (6.70,12.20) {};
-\node[anchor=west, text=ink, font=\sffamily\footnotesize, inner sep=2.5pt] at (6.80,12.20)
-  {GPIO34};
-\node[pin] at (6.70,11.60) {};
-\node[anchor=west, text=ink, font=\sffamily\footnotesize, inner sep=2.5pt] at (6.80,11.60)
-  {GPIO35};
-
-% =========================================================================
-% Bypass capacitors — 100 nF at each analog module. C1 above is bulk on the
-% servo rail; it is NOT the bypass and does not replace these two.
-% =========================================================================
-\node[anchor=south, text=crit, font=\sffamily\scriptsize, inner sep=1.5pt]
-  at (0.85,-1.10) {+5 V};
-\draw[crit] (0.85,-1.10) -- (0.85,-1.44);
-\draw[ink, line width=1.8pt] (0.62,-1.44) -- (1.08,-1.44);
-\draw[ink, line width=1.8pt] (0.62,-1.58) -- (1.08,-1.58);
-\draw[gnd] (0.85,-1.58) -- (0.85,-1.95);
-\node[ground] at (0.85,-1.95) {};
-\node[anchor=north, align=center, font=\sffamily\scriptsize, text=ink]
-  at (0.85,-2.38) {$C_2$ = 100\,nF\\bypass at J3};
-
-\node[anchor=south, text=crit, font=\sffamily\scriptsize, inner sep=1.5pt]
-  at (2.85,-1.10) {+5 V};
-\draw[crit] (2.85,-1.10) -- (2.85,-1.44);
-\draw[ink, line width=1.8pt] (2.62,-1.44) -- (3.08,-1.44);
-\draw[ink, line width=1.8pt] (2.62,-1.58) -- (3.08,-1.58);
-\draw[gnd] (2.85,-1.58) -- (2.85,-1.95);
-\node[ground] at (2.85,-1.95) {};
-\node[anchor=north, align=center, font=\sffamily\scriptsize, text=ink]
-  at (2.85,-2.38) {$C_3$ = 100\,nF\\bypass at J4};
-
-\node[anchor=north west, font=\sffamily\scriptsize, text=muted] at (0.55,-3.12)
-  {one 100 nF ceramic per analog module, VCC to GND, at the module};
-
-% =========================================================================
-% 3.3 V side — DS3231 and LCD1602 / PCF8574
-% =========================================================================
-\draw[mod3] (11.00,11.80) rectangle (15.20,14.80);
-\node[anchor=north, font=\sffamily\bfseries\small, text=accent] at (13.30,14.72) {DS3231 RTC};
-\node[anchor=north, align=center, font=\sffamily\footnotesize, text=ink] at (13.30,14.40)
-  {I\textsuperscript{2}C 0x68\\CR2032 backup};
-\foreach \y/\lab in {14.20/VCC, 13.60/SDA, 13.00/SCL, 12.40/GND}{
-  \node[pin] at (11.00,\y) {};
-  \node[anchor=west, text=ink, font=\sffamily\footnotesize, inner sep=2.5pt] at (11.02,\y) {\lab};}
-
-\draw[mod3] (11.00,6.60) rectangle (15.20,9.60);
-\node[anchor=north, font=\sffamily\bfseries\small, text=accent] at (13.30,9.52) {LCD1602 + PCF8574};
-\node[anchor=north, align=center, font=\sffamily\footnotesize, text=ink] at (13.30,9.20)
-  {I\textsuperscript{2}C 0x27 (alt.\ 0x3F)\\16$\times$2, 3.3 V};
-\foreach \y/\lab in {9.00/VCC, 8.40/SDA, 7.80/SCL, 7.20/GND}{
-  \node[pin] at (11.00,\y) {};
-  \node[anchor=west, text=ink, font=\sffamily\footnotesize, inner sep=2.5pt] at (11.02,\y) {\lab};}
-
-% +3V3 riser feeding both modules
-\draw[p33] (9.70,15.90) -- (9.70,9.00);
-\draw[p33] (9.70,14.20) -- (11.00,14.20);
-\draw[p33] (9.70,9.00) -- (11.00,9.00);
-
-% I2C bus (SDA outer, SCL inner)
-\draw[iic] (9.50,12.50) -- (10.00,12.50) -- (10.00,13.60) -- (11.00,13.60);
-\draw[iic] (9.50,11.90) -- (10.20,11.90) -- (10.20,13.00) -- (11.00,13.00);
-\draw[iic] (10.00,12.50) -- (10.00,8.40) -- (11.00,8.40);
-\draw[iic] (10.20,11.90) -- (10.20,7.80) -- (11.00,7.80);
-\node[anchor=west, align=left, text=ok, font=\sffamily\footnotesize, inner sep=1.5pt]
-  at (11.05,10.70) {I\textsuperscript{2}C bus, 100 kHz\\SDA = GPIO21, SCL = GPIO22\\pull-ups are on the modules};
-
-% module grounds
-\draw[gnd] (11.00,12.40) -- (10.75,12.40) -- (10.75,12.15);
-\node[ground, scale=0.9] at (10.75,12.15) {};
-\draw[gnd] (11.00,7.20) -- (10.75,7.20) -- (10.75,6.95);
-\node[ground, scale=0.9] at (10.75,6.95) {};
-
-% =========================================================================
-% Legend
-% =========================================================================
-\draw[draw=muted!70, rounded corners=3pt, fill=white] (10.90,2.05) rectangle (15.60,5.50);
-\node[anchor=north west, font=\sffamily\bfseries\small, text=muted] at (11.05,5.40) {LEGEND};
-
-\foreach \yy/\st/\lab in {%
-  4.92/p5/{+5 V net},
-  4.54/p33/{+3.3 V net},
-  4.16/gnd/{GND net},
-  3.78/iic/{I\textsuperscript{2}C bus (SDA / SCL)},
-  3.40/opt/{optional part}}={
-  \draw[\st] (11.10,\yy) -- (11.85,\yy);
-  \node[anchor=west, font=\sffamily\footnotesize, inner sep=1.5pt] at (11.95,\yy) {\lab};
-}
-\draw[draw=ink, line width=0.8pt, fill=white] (11.28,2.94) rectangle (11.67,3.12);
-\draw[draw=ink, line width=0.8pt] (11.10,3.03) -- (11.28,3.03);
-\draw[draw=ink, line width=0.8pt] (11.67,3.03) -- (11.85,3.03);
-\node[anchor=west, font=\sffamily\footnotesize, inner sep=1.5pt] at (11.90,3.03)
-  {divider 1k+2k only};
-\node[ground, scale=0.7] at (11.45,2.62) {};
-\node[anchor=west, font=\sffamily\footnotesize, inner sep=1.5pt] at (11.95,2.62)
-  {GND, common ground};
-\node[anchor=west, font=\sffamily\footnotesize, text=muted, inner sep=1.5pt] at (11.05,2.28)
-  {no dot = not connected};
-
+% ---------- J5 DS18B20 + R3/R4 pull-up (10k || 10k = 5k) ----------
+\draw[conn] (12.8,3.2) rectangle (14.6,4.7);
+\node[anchor=north, font=\sffamily\bfseries\tiny] at (13.7,4.62) {J5 DS18B20};
+\node[lbl, align=center] at (13.7,3.98) {3-pin\\VDD 3V3\\GND, DQ};
+% pins on right edge: VDD y=4.4, DQ y=3.9, GND y=3.4
+\node[lbl, anchor=south west] at (14.66,4.46) {VDD};
+\node[lbl, anchor=south west] at (14.66,3.96) {DQ};
+\node[lbl, anchor=south west] at (14.66,3.46) {GND};
+\draw[wire] (14.6,4.4) -- (15.0,4.4) -- (15.0,5.1) -- (16.3,5.1);
+\draw[wire] (14.6,3.9) -- (16.3,3.9);
+\draw[wire] (14.6,3.4) -- (14.95,3.4) -- (14.95,3.05);
+\node[ground] at (14.95,3.05) {};
+% R3 and R4: two 10k resistors in parallel between DQ and 3V3 (5k equivalent)
+\draw (15.7,3.9) to[R] (15.7,5.1);
+\draw (16.25,3.9) to[R] (16.25,5.1);
+\fill[ink] (15.7,3.9) circle (1.2pt);
+\fill[ink] (15.7,5.1) circle (1.2pt);
+\fill[ink] (16.25,3.9) circle (1.2pt);
+\fill[ink] (16.25,5.1) circle (1.2pt);
+\node[lbl, anchor=east] at (15.58,4.55) {R3 10k};
+\node[lbl, anchor=west] at (16.37,4.55) {R4 10k};
+\node[lbl, anchor=west] at (14.9,2.75) {10k $\parallel$ 10k = 5k pull-up};
+% +3V3 flag for J5 VDD + R3/R4
+\fill[ink] (15.3,5.1) circle (1.2pt);
+\draw[wire] (15.3,5.1) -- (15.3,5.25);
+\draw[draw=ink, line width=1.0pt] (15.15,5.25) -- (15.45,5.25);
+\node[lbl, anchor=south, text=accent] at (15.3,5.29) {+3V3};
+% DQ to GPIO4 (routed below modules)
+\draw[wire] (16.3,3.9) -- (16.3,2.4) -- (8.6,2.4) -- (8.6,5.4) -- (8.4,5.4);
+\node[lbl, anchor=south] at (13.2,2.46) {DQ -> GPIO4};
 \end{tikzpicture}
 \end{document}

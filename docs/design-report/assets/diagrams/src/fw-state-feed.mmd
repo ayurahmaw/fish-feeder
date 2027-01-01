@@ -1,32 +1,39 @@
-%% title: Feed gate state machine
-%% source: firmware/esp32_feeder/esp32_feeder.ino:14-194 FeedPhase, feedStart, finishFeed, feedTick
-%% source: firmware/esp32_feeder/config.h:69-71 open 1000 ms, settle 300 ms, gap 200 ms
+%% title: Feed stepper state machine
+%% source: firmware/esp32_feeder/esp32_feeder.ino FeedPhase, feedStart, finishFeed, feedTick
+%% source: firmware/esp32_feeder/config.h PORTION_OPEN_MS, STEPPER_SETTLE_MS, PORTION_GAP_MS, STEPPER_OPEN_STEPS, STEPPER_STEP_MS
 
 stateDiagram-v2
   [*] --> IDLE
-  IDLE --> OPEN : feedStart accepted, phase IDLE and servo ready
-  OPEN --> CLOSING : PORTION_OPEN_MS elapsed, 1000 ms
-  CLOSING --> GAP : settle 300 ms elapsed and jobRemaining above 0
-  CLOSING --> IDLE : settle 300 ms elapsed and jobRemaining is 0, finishFeed
-  GAP --> OPEN : PORTION_GAP_MS elapsed, 200 ms
+  IDLE --> OPENING : feedStart accepted, phase IDLE and stepperReady
+  OPENING --> OPEN : stepperAtTarget, 256 full steps = 45 deg after 512 ms
+  OPEN --> CLOSING : PORTION_OPEN_MS elapsed, 1000 ms, stepperClose()
+  CLOSING --> SETTLE : stepperAtTarget, back at 0 deg after 512 ms
+  SETTLE --> GAP : STEPPER_SETTLE_MS elapsed, 300 ms, jobRemaining above 0 after decrement
+  SETTLE --> IDLE : STEPPER_SETTLE_MS elapsed, 300 ms, jobRemaining is 0, finishFeed()
+  GAP --> OPENING : PORTION_GAP_MS elapsed, 200 ms, stepperOpen()
 
-  IDLE : FEED_IDLE, servo closed, no job
-  OPEN : FEED_OPEN, gate at 90 deg
-  CLOSING : FEED_CLOSING, gate at 0 deg
-  GAP : FEED_GAP, between portions
+  IDLE : FEED_IDLE, gate closed at 0 deg, coils de-energized, no job
+  OPENING : FEED_OPENING, stepperOpen(), 256 full steps to 45 deg in 512 ms
+  OPEN : FEED_OPEN, gate at 45 deg, PORTION_OPEN_MS 1000 ms dwell
+  CLOSING : FEED_CLOSING, stepperClose(), 256 full steps back to 0 deg in 512 ms
+  SETTLE : FEED_SETTLE, gate at 0 deg, 300 ms settle, coils de-energized
+  GAP : FEED_GAP, gate at 0 deg, 200 ms between portions
 
   note right of IDLE
-    feedStart refuses when phase is not IDLE or the servo is not ready
-    manual_feed also refuses when feed level is 0
+    feedStart refuses when phase is not IDLE or stepperReady() is false
+    manual_feed refuses when feed level is 0
+    setup leaves the gate closed at 0 deg with IN1..IN4 low
   end note
 
-  note right of CLOSING
-    jobRemaining is decremented exactly once per portion
-    at the end of the 300 ms settle phase
+  note right of OPENING
+    stepperTick() advances one full step every STEPPER_STEP_MS, 2 ms
+    full-step IN1..IN4 sequence 1100, 0110, 0011, 1001 on GPIO25/26/27/32
+    coils are de-energized at target, no delay() and no electrical detection
   end note
 
-  note left of IDLE
-    finishFeed closes the servo and measures distance
+  note left of SETTLE
+    jobRemaining is decremented exactly once per portion during SETTLE
+    after 300 ms settle, jobRemaining above 0 goes to GAP, else finishFeed()
+    finishFeed measures distance and publishes telemetry then ack (manual)
     scheduled job publishes state scheduled_feed then telemetry
-    manual job publishes telemetry then ack ok
   end note

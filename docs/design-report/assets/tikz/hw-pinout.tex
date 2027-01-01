@@ -1,6 +1,8 @@
-% Pin map — DOIT ESP32 DevKit V1, 30-pin header
-% Pin order as documented for the 30-pin DOIT board; used pins per FACTS.md,
-% including GPIO 34 (pH) and GPIO 35 (TDS) on ADC1.
+% Pin map — ESP32-WROOM-32 30-pin board (user's physical pinout)
+% Top row (1-15): VIN GND D13 D12 D14 D27 D26 D25 D33 D32 D35 D34 VN VP EN
+% Bottom row (1-15): 3V3 GND D15 D2 D4 RX2 TX2 D5 D18 D19 D21 RX0 TX0 D22 D23
+% Used: GPIO25/26/27/32 -> ULN2003 IN1-IN4; GPIO5 TRIG; GPIO18 ECHO;
+% GPIO4 DS18B20 DQ; GPIO21/22 I2C; GPIO34 pH, GPIO35 TDS (ADC1). GPIO13 free.
 \documentclass[border=8pt]{standalone}
 \usepackage{xcolor}          % \definecolor must exist before colors.tex is read
 \input{preamble/colors}
@@ -63,7 +65,7 @@
   {micro-USB\\5 V in};
 
 \node[anchor=south, font=\sffamily\bfseries\small, text=navy] at (6.95,16.60)
-  {DOIT ESP32 DevKit V1 --- 30-pin header};
+  {ESP32-WROOM-32 DevKit --- 30-pin header};
 
 % =========================================================================
 % LEFT column  (pins 1..15)
@@ -74,14 +76,14 @@
  12.929/3/{VN (39)}/inp,
  12.143/4/D34/inused,
  11.357/5/D35/inused,
- 10.571/6/D32/plain,
+ 10.571/6/D32/used,
   9.786/7/D33/plain,
-  9.000/8/D25/plain,
-  8.214/9/D26/plain,
-  7.429/10/D27/plain,
+  9.000/8/D25/used,
+  8.214/9/D26/used,
+  7.429/10/D27/used,
   6.643/11/D14/plain,
   5.857/12/D12/strap,
-  5.071/13/D13/used,
+  5.071/13/D13/plain,
   4.286/14/GND/usedg,
   3.500/15/VIN/usedp}{%
   \draw[pinlead] (5.70,\y) -- (5.15,\y);
@@ -97,15 +99,15 @@
  12.929/18/{TX0 (1)}/ruart,
  12.143/19/{RX0 (3)}/ruart,
  11.357/20/D21/rused,
- 10.571/21/GND/rusedg,
-  9.786/22/D19/rplain,
-  9.000/23/D18/rused,
-  8.214/24/D5/rused,
-  7.429/25/{TX2 (17)}/rplain,
-  6.643/26/{RX2 (16)}/rplain,
-  5.857/27/D4/rplain,
-  5.071/28/D2/rstrap,
-  4.286/29/D15/rstrap,
+ 10.571/21/D19/rplain,
+  9.786/22/D18/rused,
+  9.000/23/D5/rused,
+  8.214/24/{TX2 (17)}/rplain,
+  7.429/25/{RX2 (16)}/rplain,
+  6.643/26/D4/rused,
+  5.857/27/D2/rstrap,
+  5.071/28/D15/rstrap,
+  4.286/29/GND/rusedg,
   3.500/30/3V3/rusedp}{%
   \draw[pinlead] (8.20,\y) -- (8.75,\y);
   \node[\sty] at (8.80,\y) {\lab};
@@ -117,7 +119,7 @@
 \filldraw[fill=white, draw=muted!70, rounded corners=3pt] (11.20,9.40) rectangle (15.90,15.20);
 \node[anchor=north west, font=\sffamily\bfseries\small, text=muted] at (11.35,15.10) {LEGEND};
 
-\node[used,  anchor=west] at (11.40,14.55) {D13};
+\node[used,  anchor=west] at (11.40,14.55) {D25};
 \node[anchor=west, font=\sffamily\footnotesize] at (12.50,14.55) {used in this design};
 \node[usedp, anchor=west] at (11.40,14.05) {VIN};
 \node[anchor=west, font=\sffamily\footnotesize] at (12.50,14.05) {power (+5 V, +3.3 V)};
@@ -130,7 +132,7 @@
 \node[inused,anchor=west] at (11.40,12.05) {D34};
 \node[anchor=west, font=\sffamily\footnotesize] at (12.50,12.05)
   {input only, used: pH / TDS};
-\node[plain, anchor=west] at (11.40,11.55) {D25};
+\node[plain, anchor=west] at (11.40,11.55) {D13};
 \node[anchor=west, font=\sffamily\footnotesize] at (12.50,11.55) {free / not used};
 \node[anchor=west, font=\sffamily\footnotesize, text=muted] at (11.35,10.95)
   {1--30 = physical header order};
@@ -142,26 +144,30 @@
 % =========================================================================
 % Used-pin map
 % =========================================================================
-\filldraw[fill=white, draw=accent!60, rounded corners=3pt] (11.20,4.35) rectangle (15.90,9.10);
-\node[anchor=north west, font=\sffamily\bfseries\small, text=accent] at (11.35,9.00)
+\filldraw[fill=white, draw=accent!60, rounded corners=3pt] (10.95,3.55) rectangle (15.95,9.30);
+\node[anchor=north west, font=\sffamily\bfseries\small, text=accent] at (11.10,9.22)
   {USED IN THIS DESIGN};
 \foreach \y/\a/\b in {%
-  8.45/D13/{servo PWM, 50 Hz},
-  8.05/D5/{HC-SR04 TRIG},
-  7.65/D18/{HC-SR04 ECHO 1k/2k},
-  7.25/D21/{I\textsuperscript{2}C SDA},
-  6.85/D22/{I\textsuperscript{2}C SCL},
-  6.45/D34/{pH AOUT, no divider},
-  6.05/D35/{TDS AOUT, no divider},
-  5.65/{GND $\times$2}/{common ground},
-  5.25/VIN/{5 V rail in},
-  4.85/3V3/{3.3 V rail out}}{%
-  \node[anchor=west, font=\sffamily\bfseries\footnotesize, text=accent, inner sep=1pt]
-    at (11.35,\y) {\a};
-  \node[anchor=west, font=\sffamily\footnotesize, text=ink, inner sep=1pt]
-    at (12.80,\y) {\b};}
-\node[anchor=west, font=\sffamily\footnotesize, text=muted]
-  at (11.40,4.50) {0x68 (RTC), 0x27 / 0x3F (LCD)};
+  8.72/D25/{ULN2003 IN1},
+  8.40/D26/{ULN2003 IN2},
+  8.08/D27/{ULN2003 IN3},
+  7.76/D32/{ULN2003 IN4},
+  7.44/D5/{HC-SR04 TRIG},
+  7.12/D18/{HC-SR04 ECHO divider},
+  6.80/D4/{DS18B20 DQ + R3/R4 10k},
+  6.48/D21/{I\textsuperscript{2}C SDA},
+  6.16/D22/{I\textsuperscript{2}C SCL},
+  5.84/D34/{pH AOUT, no divider},
+  5.52/D35/{TDS AOUT, no divider},
+  5.20/{GND $\times$2}/{common ground},
+  4.88/VIN/{5 V rail in},
+  4.56/3V3/{3.3 V rail out}}{%
+  \node[anchor=west, font=\sffamily\bfseries\fontsize{5.8}{7}\selectfont, text=accent, inner sep=1pt]
+    at (11.12,\y) {\a};
+  \node[anchor=west, font=\sffamily\fontsize{5.8}{7}\selectfont, text=ink, inner sep=1pt]
+    at (12.60,\y) {\b};}
+\node[anchor=west, font=\sffamily\fontsize{5.8}{7}\selectfont, text=muted]
+  at (11.15,4.18) {0x68 (RTC), 0x27 / 0x3F (LCD)};
 
 % =========================================================================
 % Forbidden-pin notes

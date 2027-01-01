@@ -35,13 +35,17 @@ else
   PAIRS="
     HOPPER_FULL_CM:HopperFull
     HOPPER_EMPTY_CM:HopperEmpty
-    PIN_SERVO:PinServo
+    PIN_STEPPER_IN1:PinStepperA
+    PIN_STEPPER_IN2:PinStepperB
+    PIN_STEPPER_IN3:PinStepperC
+    PIN_STEPPER_IN4:PinStepperD
     PIN_TRIG:PinTrig
     PIN_ECHO:PinEcho
     PIN_SDA:PinSda
     PIN_SCL:PinScl
     PIN_PH_ADC:PinPh
     PIN_TDS_ADC:PinTds
+    PIN_WATER_TEMP:PinTemp
     PH_INTERVAL_MS:PhIntervalMs
     PH_CAL_PH_A:PhCalPhA
     PH_CAL_MV_A:PhCalMvA
@@ -57,12 +61,14 @@ else
     TDS_CAL_PPM_A:TdsCalPpmA
     TDS_CAL_RAW_B:TdsCalRawB
     TDS_CAL_PPM_B:TdsCalPpmB
-    TDS_CAL_RAW_C:TdsCalRawC
-    TDS_CAL_PPM_C:TdsCalPpmC
     TDS_VALID_MIN_PPM:TdsValidMin
     TDS_VALID_MAX_PPM:TdsValidMax
+    STEPPER_STEPS_PER_REV:StepperStepsPerRev
+    STEPPER_OPEN_STEPS:StepperOpenSteps
+    STEPPER_OPEN_DEG:StepperOpenDeg
+    STEPPER_STEP_MS:StepperStepMs
+    STEPPER_SETTLE_MS:StepperSettleMs
     PORTION_OPEN_MS:PortionOpenMs
-    SERVO_SETTLE_MS:SettleMs
     PORTION_GAP_MS:GapMs
     TELEMETRY_INTERVAL_MS:TelemetryMs
     SENSOR_INTERVAL_MS:SensorMs
